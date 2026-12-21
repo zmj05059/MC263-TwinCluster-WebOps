@@ -1,0 +1,33 @@
+{
+  "build_version": "20261221",
+  "channels": [
+    {
+      "name": "通道1：家庭主机·樱花穿透 (IPv4首选)",
+      "url": "https://frp-node2.example.com:34616",
+      "insecure_ip_tls": true
+    },
+    {
+      "name": "通道2：家庭主机·原生公网IPv6直连",
+      "url": "http://mc.example.com:18480"
+    },
+    {
+      "name": "通道3：阿里云ECS三网BGP备用镜像通道",
+      "url": "http://203.0.113.10:18480"
+    }
+  ],
+  "publisher_public_pem": "-----BEGIN PUBLIC KEY-----\n<GENERATED_PUBLISHER_PUBLIC_KEY>\n-----END PUBLIC KEY-----\n",
+  "keys": [
+    {
+      "key_id": "primary_20261221",
+      "role": "primary",
+      "private_xml": "<RSAKeyValue><Modulus>...</Modulus>...</RSAKeyValue>",
+      "private_pem": "-----BEGIN PRIVATE KEY-----\n<GENERATED_PRIMARY_CLIENT_PRIVATE_KEY>\n-----END PRIVATE KEY-----\n"
+    },
+    {
+      "key_id": "backup_20261221",
+      "role": "backup",
+      "private_xml": "<RSAKeyValue><Modulus>...</Modulus>...</RSAKeyValue>",
+      "private_pem": "-----BEGIN PRIVATE KEY-----\n<GENERATED_BACKUP_CLIENT_PRIVATE_KEY>\n-----END PRIVATE KEY-----\n"
+    }
+  ]
+}

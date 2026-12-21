@@ -1,0 +1,572 @@
+[
+  {
+    "filename": "alaindustrial-fabric-26.3-0.1.239.jar",
+    "mod_id": "alaindustrial",
+    "name": "Ala Industrial",
+    "version": "0.1.239",
+    "size_bytes": 12934517,
+    "sha1": "b377fd7fde7b58c624181ca9d544aab6c3c06ec6",
+    "sha256": "8cba2e78d99a031dce39abb7f5a4191d62f638ee56ad923d95d6e1762c2ec236",
+    "download_url": ""
+  },
+  {
+    "filename": "alternate-current-mc26.3-1.9.0.jar",
+    "mod_id": "alternate-current",
+    "name": "Alternate Current",
+    "version": "1.9.0",
+    "size_bytes": 52230,
+    "sha1": "1316efc4195fbf152f8521542bc2435bd588ddb6",
+    "sha256": "5cef09f286936bbac1cbf173d11ce4b9dbe6278cee8bd8a347a87a2782c45d41",
+    "download_url": "https://cdn.modrinth.com/data/r0v8vy1s/versions/nSBWPz6x/alternate-current-mc26.3-1.9.0.jar"
+  },
+  {
+    "filename": "appleskin-fabric-mc26.3-3.0.10.jar",
+    "mod_id": "appleskin",
+    "name": "AppleSkin",
+    "version": "3.0.10+mc26.3",
+    "size_bytes": 180194,
+    "sha1": "3d19e40c5f97186857db98e622c01c2cd0030497",
+    "sha256": "cb05087c39f0d860611aa1fae7cf63560214d1b71378a7c903c18dc370b5c3ce",
+    "download_url": "https://cdn.modrinth.com/data/EsAfCjCV/versions/PHjDtQay/appleskin-fabric-mc26.3-3.0.10.jar"
+  },
+  {
+    "filename": "architectury-fabric-22.0.5.jar",
+    "mod_id": "architectury",
+    "name": "Architectury",
+    "version": "22.0.5",
+    "size_bytes": 622542,
+    "sha1": "8c5f566e32bd47fbb80be4932b9be1cfa97c4e3a",
+    "sha256": "c6a60979f75fdf07a97971711b42529bc84cd7e4c873625d2ce0faf34278ecda",
+    "download_url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/1pMaB6So/architectury-fabric-22.0.5.jar"
+  },
+  {
+    "filename": "c2me-fabric-mc26.3-0.4.2-alpha.0.116.jar",
+    "mod_id": "c2me",
+    "name": "Concurrent Chunk Management Engine",
+    "version": "0.4.2-alpha.0.116+26.3",
+    "size_bytes": 4219731,
+    "sha1": "a1a40e938200dea3872a18bf5f46bad9bfab5c65",
+    "sha256": "88cff282ab4be1aa9ad23c4faeb367d84891211baed48d92a18b335823077990",
+    "download_url": "https://cdn.modrinth.com/data/VSNURh3q/versions/aOP6eqZA/c2me-fabric-mc26.3-0.4.2-alpha.0.116.jar"
+  },
+  {
+    "filename": "cc-tweaked-26.3-fabric-1.122.0.jar",
+    "mod_id": "computercraft",
+    "name": "CC: Tweaked",
+    "version": "1.122.0",
+    "size_bytes": 3121475,
+    "sha1": "a54fade9a1dba9ba6fd38a540cb38a49b54195bd",
+    "sha256": "bc4ffd94f056985f21098a74a2b1a9841250562671464b9d74e8bf242ba2025f",
+    "download_url": "https://cdn.modrinth.com/data/gu7yAYhd/versions/6Vr5Iwam/cc-tweaked-26.3-fabric-1.122.0.jar"
+  },
+  {
+    "filename": "Chunky-Fabric-1.5.66.jar",
+    "mod_id": "chunky",
+    "name": "Chunky",
+    "version": "1.5.66",
+    "size_bytes": 442176,
+    "sha1": "f78eca46c3882ee637d3ba3982da217776f55fc7",
+    "sha256": "987ade46bebe3ae4191db74dc51bc9af62308c58f6fec06c85a14b23ee551012",
+    "download_url": "https://cdn.modrinth.com/data/fALzjamp/versions/86FKD9qx/Chunky-Fabric-1.5.66.jar"
+  },
+  {
+    "filename": "cloth-config-26.3.158.jar",
+    "mod_id": "cloth-config",
+    "name": "Cloth Config v26.3",
+    "version": "26.3.158",
+    "size_bytes": 1134982,
+    "sha1": "af17510e82adc4ce8bd82c8239f890b5bae8ac45",
+    "sha256": "a8cded3c82cd9f59abea945e2be5af5b1683b2eb0ea3927b5594c035da5279bb",
+    "download_url": ""
+  },
+  {
+    "filename": "Clumps-fabric-26.3-26.3.2.jar",
+    "mod_id": "clumps",
+    "name": "Clumps",
+    "version": "26.3.2",
+    "size_bytes": 20154,
+    "sha1": "86d6618f772320bb5e66b4696396a450d5cb845e",
+    "sha256": "8c72b1505a11ad93ed19b5a914eb6a036da92eb323d58da288bef36c19ed7624",
+    "download_url": "https://cdn.modrinth.com/data/Wnxd13zP/versions/J4I1wxJZ/Clumps-fabric-26.3-26.3.2.jar"
+  },
+  {
+    "filename": "create-fly-26.3-6.0.9-2.jar",
+    "mod_id": "create",
+    "name": "Create Fly",
+    "version": "6.0.9-2",
+    "size_bytes": 21541589,
+    "sha1": "e16ce9c274626fd20c90031564daf09156ecf699",
+    "sha256": "016b7a33a634b1964460d30c81f57aab9b4beae78673f1729f653cee3673e09e",
+    "download_url": "https://cdn.modrinth.com/data/dKvj0eNn/versions/Y5Ryytu0/create-fly-26.3-6.0.9-2.jar"
+  },
+  {
+    "filename": "CustomPortals-4.1.0+26.3.jar",
+    "mod_id": "customportals",
+    "name": "Custom Portals",
+    "version": "4.1.0",
+    "size_bytes": 906290,
+    "sha1": "884d53f94eead614c8601aa592c14dd970adb8ac",
+    "sha256": "f236187e78efe5a6204afc8cb04b6d8812d14e44039c2822e892354b075285ce",
+    "download_url": "https://cdn.modrinth.com/data/38pHU3u5/versions/ajGIdU6a/CustomPortals-4.1.0%2B26.3.jar"
+  },
+  {
+    "filename": "dungeons-and-taverns-6.2.0.jar",
+    "mod_id": "mr_dungeons_andtaverns",
+    "name": "Dungeons and Taverns",
+    "version": "6.2.0",
+    "size_bytes": 42569145,
+    "sha1": "217ef7708dfb5c32f10021ddde2dd723c1ed2cbe",
+    "sha256": "d499e378524e116c17f1d74315f3914b7373e30bf009fc6e71b97061d7b6bc7e",
+    "download_url": "https://cdn.modrinth.com/data/tpehi7ww/versions/SeFWyzVX/dungeons-and-taverns-6.2.0.jar"
+  },
+  {
+    "filename": "easy_npc-fabric-26.3-7.23.0.jar",
+    "mod_id": "easy_npc",
+    "name": "Easy NPC",
+    "version": "7.23.0",
+    "size_bytes": 3219055,
+    "sha1": "ca604f39489c81e212cfad551fb6f25502f63505",
+    "sha256": "0d6c60cb01a74bc2c744a6fd76501a38c83753b1ad823a6335d9b2c4c66f4c3b",
+    "download_url": "https://cdn.modrinth.com/data/Epm6R3P2/versions/h900dL7d/easy_npc-fabric-26.3-7.23.0.jar"
+  },
+  {
+    "filename": "easy_npc_bundle-fabric-26.3-7.23.0.jar",
+    "mod_id": "easy_npc_bundle",
+    "name": "Easy NPC (Bundle)",
+    "version": "7.23.0",
+    "size_bytes": 23928,
+    "sha1": "04afaf6e88f108c1b97453d8b847eb779fd30c6e",
+    "sha256": "721217a6ee747342676e61291a0bdbbe5da8c32a46d2f2a00de3a3dd2a2cf185",
+    "download_url": "https://cdn.modrinth.com/data/CgGEe1h3/versions/LhuoXFsK/easy_npc_bundle-fabric-26.3-7.23.0.jar"
+  },
+  {
+    "filename": "easy_npc_config_ui-fabric-26.3-7.23.0.jar",
+    "mod_id": "easy_npc_config_ui",
+    "name": "Easy NPC: Config UI",
+    "version": "7.23.0",
+    "size_bytes": 1046581,
+    "sha1": "d6905421e9b0d237a60c9d72aa8f881e8140f6fa",
+    "sha256": "a17814bba183c8b02ab6f5fbb0b7a610c7f73afaee9c9c3090220a7c4f8d293a",
+    "download_url": "https://cdn.modrinth.com/data/uTGjf7vA/versions/24byTkzS/easy_npc_config_ui-fabric-26.3-7.23.0.jar"
+  },
+  {
+    "filename": "EnhancedQuarries-fabric-1.7.4.jar",
+    "mod_id": "enhanced_quarries",
+    "name": "Enhanced Quarries",
+    "version": "1.7.4",
+    "size_bytes": 429445,
+    "sha1": "605e55fd80141f8defc869f88cfc20cf40140cb0",
+    "sha256": "e1581da6fc7fb9770ec8890ee24cfbd48a665ccf4aa081815331062d90918160",
+    "download_url": "https://cdn.modrinth.com/data/JcIgEOzn/versions/pAZNU22y/EnhancedQuarries-fabric-1.7.4.jar"
+  },
+  {
+    "filename": "essential_commands-0.42.0-mc26.3.jar",
+    "mod_id": "essential_commands",
+    "name": "Essential Commands",
+    "version": "0.42.0-mc26.3",
+    "size_bytes": 1019973,
+    "sha1": "756842068a4ce0f8ac5b0c8a7b21b5a14f869cb0",
+    "sha256": "77828a3e53b48b3ed8a5c18d507369e238373f6533860413e69610b5a24f6821",
+    "download_url": "https://cdn.modrinth.com/data/6VdDUivB/versions/KANmt7ie/essential_commands-0.42.0-mc26.3.jar"
+  },
+  {
+    "filename": "fabric-api-0.170.0+26.3.jar",
+    "mod_id": "fabric-api",
+    "name": "Fabric API",
+    "version": "0.170.0+26.3",
+    "size_bytes": 1838256,
+    "sha1": "da692dc95948b14896fa9b1dc1e16b6dcfeff7c9",
+    "sha256": "b09d2387498d66f1abaf68a88ad7d26e9f59d2a3eb75e6f7c4cd25b4972ce63b",
+    "download_url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/uim1dISX/fabric-api-0.170.0%2B26.3.jar"
+  },
+  {
+    "filename": "fabric-language-kotlin-1.14.2+kotlin.2.4.21.jar",
+    "mod_id": "fabric-language-kotlin",
+    "name": "Fabric Language Kotlin",
+    "version": "1.14.2+kotlin.2.4.21",
+    "size_bytes": 8142878,
+    "sha1": "f1d4ab6ecd54d9782521333a87eb50724ecb03e0",
+    "sha256": "fbdbf5286ab9d65fedb49e6e01c15e338ae303eb7b9d8c7423d0a9bcfe526ef9",
+    "download_url": "https://cdn.modrinth.com/data/Ha28R6CL/versions/SKW1BTL3/fabric-language-kotlin-1.14.2%2Bkotlin.2.4.21.jar"
+  },
+  {
+    "filename": "fabric-permissions-api-0.7.0.jar",
+    "mod_id": "fabric-permissions-api-v0",
+    "name": "fabric-permissions-api",
+    "version": "0.7.0",
+    "size_bytes": 15050,
+    "sha1": "8c536967c417676af59b4574fc079444a19c87fd",
+    "sha256": "444c8752bf3fc40a452074106fd02d3341b7d350ff006254f59ea1fd17f1272b",
+    "download_url": "https://cdn.modrinth.com/data/lzVo0Dll/versions/b1EqjxFs/fabric-permissions-api-0.7.0.jar"
+  },
+  {
+    "filename": "FabricProxy-Lite-2.12.0.jar",
+    "mod_id": "fabricproxy-lite",
+    "name": "FabricProxy Lite",
+    "version": "2.12.0",
+    "size_bytes": 73512,
+    "sha1": "99cc28b39a7a8dd47c478341e13ff451678d5b4d",
+    "sha256": "dca0d05685afaa25d554372ad118d90b6b27f85ded93e6db0b85d822aa29342a",
+    "download_url": "https://cdn.modrinth.com/data/8dI2tmqs/versions/CsEpiziv/FabricProxy-Lite-2.12.0.jar"
+  },
+  {
+    "filename": "ferritecore-9.0.0-fabric.jar",
+    "mod_id": "ferritecore",
+    "name": "FerriteCore",
+    "version": "9.0.0",
+    "size_bytes": 72677,
+    "sha1": "eac76ff0f3753422c61b2c44487d0d195d88d4bc",
+    "sha256": "213966c72ed967acc7392beb28a866fba301ff56b9976c2e7801c2db7de6bf22",
+    "download_url": "https://cdn.modrinth.com/data/uXXizFIs/versions/d5ddUdiB/ferritecore-9.0.0-fabric.jar"
+  },
+  {
+    "filename": "flan-26.3-1.12.9-fabric.jar",
+    "mod_id": "flan",
+    "name": "Flan",
+    "version": "26.3-1.12.9-fabric",
+    "size_bytes": 965293,
+    "sha1": "b7ad503bb7c029c3355f97053e14d09a903e9940",
+    "sha256": "7c7eeedcf9bacdba2ff0a5b707514e1ac7ff88d6ea5ebbf55fa2f57333a28b7b",
+    "download_url": "https://cdn.modrinth.com/data/Si383TIH/versions/8PVcH9Li/flan-26.3-1.12.9-fabric.jar"
+  },
+  {
+    "filename": "Floodgate-Fabric-2.2.7-b69.jar",
+    "mod_id": "floodgate",
+    "name": "Floodgate",
+    "version": "2.2.7-SNAPSHOT",
+    "size_bytes": 2606580,
+    "sha1": "4ab50be457208b6b3067219f577c4414ff043209",
+    "sha256": "e647b71803734ce0462139844a204b557dc2b76843e11236eaac90c9e28f20bd",
+    "download_url": "https://cdn.modrinth.com/data/bWrNNfkb/versions/m9eO07Zi/Floodgate-Fabric-2.2.7-b69.jar"
+  },
+  {
+    "filename": "ForgeConfigAPIPort-v26.3.1-mc26.3.x-Fabric.jar",
+    "mod_id": "forgeconfigapiport",
+    "name": "Forge Config API Port",
+    "version": "26.3.1",
+    "size_bytes": 609574,
+    "sha1": "a0d802d2cb010a5054c72f1ccf248433b6e0bafb",
+    "sha256": "95cc2bd7a943f910a54baf2f65acde301dcfb3d8aeff2c989c04c416d5a4a1cd",
+    "download_url": "https://cdn.modrinth.com/data/ohNO6lps/versions/JpKvrr9J/ForgeConfigAPIPort-v26.3.1-mc26.3.x-Fabric.jar"
+  },
+  {
+    "filename": "Incendium_26.3_v5.5.4+26.3.jar",
+    "mod_id": "incendium",
+    "name": "Incendium",
+    "version": "5.5.4+26.3",
+    "size_bytes": 4087185,
+    "sha1": "b1abc09560d5b94deaa2c16a9898bc1a4cb8385e",
+    "sha256": "eab237c9f5a7e6896a584a6776a54e960f4d8d5714f052fe5d0dc3ece1d37b10",
+    "download_url": "https://cdn.modrinth.com/data/ZVzW5oNS/versions/D4vWUd23/Incendium_26.3_v5.5.4%2B26.3.jar"
+  },
+  {
+    "filename": "Jade-mc26.3-Fabric-26.3.5.jar",
+    "mod_id": "jade",
+    "name": "Jade",
+    "version": "26.3.5+fabric",
+    "size_bytes": 1092685,
+    "sha1": "da61413c586c8918c14e2bbfdc808ce2d56ea9df",
+    "sha256": "4899d6c60afa2af859b3a7e0824d0ef6b404f26458f831e3d877faa36be9af1c",
+    "download_url": "https://cdn.modrinth.com/data/nvQzSEkH/versions/71CTWqdE/Jade-mc26.3-Fabric-26.3.5.jar"
+  },
+  {
+    "filename": "krypton-0.3.2.jar",
+    "mod_id": "krypton",
+    "name": "Krypton",
+    "version": "0.3.2",
+    "size_bytes": 268849,
+    "sha1": "21b21cb88e412f0bce73b6609de6dd6aca958d7d",
+    "sha256": "0b4a648b9c2f048247f849712aff58b2bac5b27b60c0072bb6bf493ad8b79fef",
+    "download_url": "https://cdn.modrinth.com/data/fQEb0iXm/versions/UugdIYJw/krypton-0.3.2.jar"
+  },
+  {
+    "filename": "ledger-1.3.25.jar",
+    "mod_id": "ledger",
+    "name": "Ledger",
+    "version": "1.3.25",
+    "size_bytes": 20043547,
+    "sha1": "14612f68fa374093808f9f2f7a699e13e5e07adb",
+    "sha256": "d2433b5c314bfd2a04bc41d77007a0382e219c9173a6de541184c8da6851f260",
+    "download_url": "https://cdn.modrinth.com/data/LVN9ygNV/versions/pxv5cN0d/ledger-1.3.25.jar"
+  },
+  {
+    "filename": "lithium-fabric-0.26.3+mc26.3.jar",
+    "mod_id": "lithium",
+    "name": "Lithium",
+    "version": "0.26.3+mc26.3",
+    "size_bytes": 919892,
+    "sha1": "2d3afe9d43bb2549e23479d8d93e644ff366bebf",
+    "sha256": "103b6aab3932f119155565254a3f33b1be0da26b9bf7a5eec24851542144fc78",
+    "download_url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/fWv5bnZk/lithium-fabric-0.26.3%2Bmc26.3.jar"
+  },
+  {
+    "filename": "lithostitched-2.0.6-fabric-26.3.jar",
+    "mod_id": "lithostitched",
+    "name": "Lithostitched",
+    "version": "2.0.6",
+    "size_bytes": 997092,
+    "sha1": "c1b73f95795985bbede0b6d43513304448bc5603",
+    "sha256": "31c5fff53420a2af5aa231a7620af089054456d9a0cfc763e571332e0253872b",
+    "download_url": "https://cdn.modrinth.com/data/XaDC71GB/versions/pZgI6b2t/lithostitched-2.0.6-fabric-26.3.jar"
+  },
+  {
+    "filename": "logistics-0.8.13+mc26.3.fabric.jar",
+    "mod_id": "logistics",
+    "name": "Logistics",
+    "version": "0.8.13+mc26.3.fabric",
+    "size_bytes": 4254256,
+    "sha1": "7711f386828f4986e5a599ddce53d58257b8beb4",
+    "sha256": "171e7392b74ca70c652dfd8ad7ec9243fce5f3cc56d2efdcf8102bbc2dac2c54",
+    "download_url": "https://cdn.modrinth.com/data/cyW2SS1x/versions/6xOX3ITg/logistics-0.8.13%2Bmc26.3.fabric.jar"
+  },
+  {
+    "filename": "LuckPerms-Fabric-5.5.85.jar",
+    "mod_id": "luckperms",
+    "name": "LuckPerms",
+    "version": "5.5.85",
+    "size_bytes": 1634800,
+    "sha1": "b3398b22215bcec18813a5cf764b3a8c153fe8ba",
+    "sha256": "18598fcb95a83f6723d8bc68a905500ed5ecac92e9909ce1f25409cdebe2df49",
+    "download_url": "https://cdn.modrinth.com/data/Vebnzrzj/versions/DzQPkkXY/LuckPerms-Fabric-5.5.85.jar"
+  },
+  {
+    "filename": "mcpitanlib-4.0.9-26.3-fabric.jar",
+    "mod_id": "mcpitanlib",
+    "name": "MCPitanLib",
+    "version": "4.0.9-26.3-fabric",
+    "size_bytes": 3245400,
+    "sha1": "3d1d2543c51cfe8d5cf57ba8fd75f494d440c62b",
+    "sha256": "b5d44711599c4326dd5b9cb569075ae630408581c0fd172aeb0ce519b66e42dc",
+    "download_url": "https://cdn.modrinth.com/data/uNRoUnGT/versions/McoLgdWd/mcpitanlib-4.0.9-26.3-fabric.jar"
+  },
+  {
+    "filename": "Multiworld-Fabric-bundle.jar",
+    "mod_id": "multiworld-bundle",
+    "name": "Multiworld-bundle",
+    "version": "1.14.2",
+    "size_bytes": 942833,
+    "sha1": "38e518432510f7f11ec23aed56a33ca245d548f1",
+    "sha256": "9b247221d29cb313a6c6e675e2ff571a64b9b3fd5dc4f979493f30e27ceebab9",
+    "download_url": "https://cdn.modrinth.com/data/fgvoNDL1/versions/OwgBsqTu/Multiworld-Fabric-bundle.jar"
+  },
+  {
+    "filename": "open-parties-and-claims-fabric-26.3-0.34.1.jar",
+    "mod_id": "openpartiesandclaims",
+    "name": "Open Parties and Claims",
+    "version": "0.34.1",
+    "size_bytes": 2122624,
+    "sha1": "20bca7b7fd5220cc36d73c051c3f9bb52536323f",
+    "sha256": "65e130d2aa1045d115a54002e2e4346b5d9875bf263ff92a97c1f17347c551b5",
+    "download_url": "https://cdn.modrinth.com/data/gF3BGWvG/versions/UWjYzO61/open-parties-and-claims-fabric-26.3-0.34.1.jar"
+  },
+  {
+    "filename": "polymer-bundled-0.18.8+26.3.jar",
+    "mod_id": "polymer-bundled",
+    "name": "Polymer",
+    "version": "0.18.8+26.3",
+    "size_bytes": 1445801,
+    "sha1": "4060cd89eb435f3a4bbfcb915addbcbb0b47a0a5",
+    "sha256": "45ee778591e626209af236f9582d7b46074c1b4c8c7c47192895312e72f5e7fc",
+    "download_url": "https://cdn.modrinth.com/data/xGdtZczs/versions/frFCXC9H/polymer-bundled-0.18.8%2B26.3.jar"
+  },
+  {
+    "filename": "RebornCore-6.2.1.jar",
+    "mod_id": "reborncore",
+    "name": "Reborn Core",
+    "version": "6.2.1",
+    "size_bytes": 607085,
+    "sha1": "a641f446217639a5237b99641561258c48568f35",
+    "sha256": "f2fc8ff95fb931a9dc2f52b5c43456e59e030d4f152133b940722b34776f0198",
+    "download_url": "https://cdn.modrinth.com/data/3NCrJdj3/versions/F1hZqqT4/RebornCore-6.2.1.jar"
+  },
+  {
+    "filename": "RoughlyEnoughItems-26.3.825.jar",
+    "mod_id": "roughlyenoughitems",
+    "name": "Roughly Enough Items",
+    "version": "26.3.825",
+    "size_bytes": 2421994,
+    "sha1": "5f9374ce17dc100f198e176a8eb852b6321b4598",
+    "sha256": "3730d59fa662a9ebe67f41dc9a7c0cf7216c3026579b2a91c35eb47ec88a0190",
+    "download_url": "https://cdn.modrinth.com/data/nfn13YXA/versions/z1eONSUZ/RoughlyEnoughItems-26.3.825.jar"
+  },
+  {
+    "filename": "ScalableLux-fabric-mc26.3-0.3.0-alpha.0.6-all.jar",
+    "mod_id": "scalablelux",
+    "name": "ScalableLux",
+    "version": "0.3.0-alpha.0.6+26.3",
+    "size_bytes": 193021,
+    "sha1": "d51dcbe901452a1cb378139ca351009254e7ab0d",
+    "sha256": "e9137a04fdefca4fd1f4740ab3dc6194b5ea7c15456c6691376b910053853a29",
+    "download_url": "https://cdn.modrinth.com/data/Ps1zyz6x/versions/g4eqNSKd/ScalableLux-fabric-mc26.3-0.3.0-alpha.0.6-all.jar"
+  },
+  {
+    "filename": "servercore-fabric-1.5.20+26.3.jar",
+    "mod_id": "servercore",
+    "name": "ServerCore",
+    "version": "1.5.20+26.3",
+    "size_bytes": 901416,
+    "sha1": "ec5fdf4798e29e483fa861dead101b0d9d6d72cb",
+    "sha256": "62fba7c2c7915b73f68af9cfa3a616473dd58865dc5c213b46ddd678b1aa9065",
+    "download_url": "https://cdn.modrinth.com/data/4WWQxlQP/versions/LCG1Bm84/servercore-fabric-1.5.20%2B26.3.jar"
+  },
+  {
+    "filename": "spark-1.10.187-fabric.jar",
+    "mod_id": "spark",
+    "name": "spark",
+    "version": "1.10.187",
+    "size_bytes": 3838499,
+    "sha1": "0940b4089affdfca37d6b6d0ea5ecae4dbd8fe98",
+    "sha256": "3fc00663caa542b1e78333730609b4eb2568326628e3666a3938ad58cbc9acc6",
+    "download_url": "https://cdn.modrinth.com/data/l6YH9Als/versions/e3hsPc1o/spark-1.10.187-fabric.jar"
+  },
+  {
+    "filename": "Steam_Rails-1.7.3.4-fly-mc26.3.jar",
+    "mod_id": "railways",
+    "name": "Create Fly: Steam 'n' Rails",
+    "version": "1.7.3.4+fly-mc26.3",
+    "size_bytes": 25534349,
+    "sha1": "4aa08a6be59c19901edbded3bac6b12260a08a2b",
+    "sha256": "04c4ccfb6070cf834026d0881cb539074d29ca37a558267e7547cea62c221fc5",
+    "download_url": "https://cdn.modrinth.com/data/13eOfSPn/versions/nWEEQDeE/Steam_Rails-1.7.3.4%2Bfly-mc26.3.jar"
+  },
+  {
+    "filename": "StorageDrawers-fabric-26.3.0.1.jar",
+    "mod_id": "storagedrawers",
+    "name": "Storage Drawers",
+    "version": "26.3.0.1",
+    "size_bytes": 1224098,
+    "sha1": "a90d324a8031fc9e8a966bcc7aa9931e0f0cb26f",
+    "sha256": "d4f32450b7c23848a6b425efd71efc34e555cf75a0f0ec06fccebd1255097fee",
+    "download_url": "https://cdn.modrinth.com/data/guitPqEi/versions/wE2d96Vp/StorageDrawers-fabric-26.3.0.1.jar"
+  },
+  {
+    "filename": "Structory_26.3_v1.3.18+26.3.jar",
+    "mod_id": "structory",
+    "name": "Structory",
+    "version": "1.3.18+26.3",
+    "size_bytes": 1261901,
+    "sha1": "da82d733b6f44e1b3ca1187f6d89cd0e69f562c8",
+    "sha256": "27f8a13e26c241448e4a5a821db2c2b017942d0103e01d099347c040144200a3",
+    "download_url": "https://cdn.modrinth.com/data/aKCwCJlY/versions/GjOkOVW4/Structory_26.3_v1.3.18%2B26.3.jar"
+  },
+  {
+    "filename": "TechReborn-6.2.1.jar",
+    "mod_id": "techreborn",
+    "name": "Tech Reborn",
+    "version": "6.2.1",
+    "size_bytes": 6915935,
+    "sha1": "fb993e0771c315ab88b9890fe02ad2ef61858f84",
+    "sha256": "e1ffdb206e3386f93c556d65254d344c0cec1f480ebdef876390e87501c20cbc",
+    "download_url": "https://cdn.modrinth.com/data/3eMENr4V/versions/QexrQWIs/TechReborn-6.2.1.jar"
+  },
+  {
+    "filename": "Terralith_26.3_v2.6.5+26.3.jar",
+    "mod_id": "terralith",
+    "name": "Terralith",
+    "version": "2.6.5",
+    "size_bytes": 2954218,
+    "sha1": "725bd469bc72d6e366ecbf4818e0438524ca5741",
+    "sha256": "ad953bdd258d23b85c6e5955d14fed89a525e50c68a80ac5cd652573068d0ca4",
+    "download_url": "https://cdn.modrinth.com/data/8oi3bsk5/versions/aGE3hYAA/Terralith_26.3_v2.6.5%2B26.3.jar"
+  },
+  {
+    "filename": "toms_storage_fabric-26.3-2.12.2.jar",
+    "mod_id": "toms_storage",
+    "name": "Tom's Simple Storage Mod",
+    "version": "2.12.2",
+    "size_bytes": 1879286,
+    "sha1": "b6877dff0aa79379917bc43f387ed41f152a1c92",
+    "sha256": "033856496ce7e683f26d57de4e0bd1a63907f389b9f366774e6d8f0feaef1db8",
+    "download_url": "https://cdn.modrinth.com/data/XZNI4Cpy/versions/e7S7Hc7o/toms_storage_fabric-26.3-2.12.2.jar"
+  },
+  {
+    "filename": "universal_shops-1.16.0+26.3.jar",
+    "mod_id": "universal_shops",
+    "name": "Universal Shops",
+    "version": "1.16.0+26.3",
+    "size_bytes": 619888,
+    "sha1": "cb7e09789dff8a3d242c6df90f0f0c32df9a1a56",
+    "sha256": "936bff4675c15c40a90f3aa3adb8e66d397336900a80af0162d2a0ff505608e1",
+    "download_url": "https://cdn.modrinth.com/data/cnIatHrN/versions/nQOUyX9T/universal_shops-1.16.0%2B26.3.jar"
+  },
+  {
+    "filename": "ViaBackwards-5.13.2.jar",
+    "mod_id": "viabackwards",
+    "name": "ViaBackwards",
+    "version": "5.13.2",
+    "size_bytes": 1442227,
+    "sha1": "550724954f81678997f3a44a15dc7e5bdef0b397",
+    "sha256": "160582b694ceb3353bcaec726bab11570c52b5349e5dec457f2ce8263c00dc85",
+    "download_url": "https://cdn.modrinth.com/data/NpvuJQoq/versions/dEwi3U1a/ViaBackwards-5.13.2.jar"
+  },
+  {
+    "filename": "ViaFabric-0.4.22+188-26.x.jar",
+    "mod_id": "viafabric",
+    "name": "ViaFabric",
+    "version": "0.4.22+188-26.x",
+    "size_bytes": 5916758,
+    "sha1": "602797ada2a9bcc4aaecbfdd2f89e4c9397787cc",
+    "sha256": "8d3d691199988b931d725b792aa6e0d4e24efe1fb15869e6b52f24b91a0b88e5",
+    "download_url": "https://cdn.modrinth.com/data/YlKdE5VK/versions/z1FVDMnq/ViaFabric-0.4.22%2B188-26.x.jar"
+  },
+  {
+    "filename": "ViaRewind-4.2.1.jar",
+    "mod_id": "viarewind",
+    "name": "ViaRewind",
+    "version": "4.2.1",
+    "size_bytes": 409202,
+    "sha1": "29bcfcaf2db23dd1f378be9840418d552fd804e8",
+    "sha256": "e07b756d99c133b668c39b25b7457045208f475426b9b9292d6bac4a3465ccde",
+    "download_url": "https://cdn.modrinth.com/data/TbHIxhx5/versions/7QmmxS8Y/ViaRewind-4.2.1.jar"
+  },
+  {
+    "filename": "ViaVersion-5.13.3-SNAPSHOT.jar",
+    "mod_id": "viaversion",
+    "name": "ViaVersion",
+    "version": "5.13.3-SNAPSHOT",
+    "size_bytes": 6623521,
+    "sha1": "2f9ee86869e2c1daef9e85f8b1c7d9c3a17360e1",
+    "sha256": "e4e5e65fa937dede206fa304d7370c3453ea34b50b38f544339bff18e1be4087",
+    "download_url": "https://cdn.modrinth.com/data/P1OZGk5p/versions/aVsrHTI7/ViaVersion-5.13.3-SNAPSHOT.jar"
+  },
+  {
+    "filename": "voicechat-fabric-2.6.27+26.3.jar",
+    "mod_id": "voicechat",
+    "name": "Simple Voice Chat",
+    "version": "2.6.27+26.3",
+    "size_bytes": 5611159,
+    "sha1": "23442735927fe3839650196c0656eb82b0322d87",
+    "sha256": "9e1c93144a3f7498e546102f6786aea6e4992866c4c5d21bd2e0edb702399153",
+    "download_url": "https://cdn.modrinth.com/data/9eGKb6K1/versions/x9jLR94Q/voicechat-fabric-2.6.27%2B26.3.jar"
+  },
+  {
+    "filename": "vtps-2.8.4.3.jar",
+    "mod_id": "vtps",
+    "name": "VTPS",
+    "version": "2.8.4.3",
+    "size_bytes": 20685,
+    "sha1": "bcbbaca98984e42435f44b775d641199cd83be58",
+    "sha256": "ee1e21790ff91e6c8b2050af0a545a52014ba53aed87229a695ef6c077a6e9e9",
+    "download_url": "https://cdn.modrinth.com/data/OgsODby2/versions/NLdTeV6s/vtps-2.8.4.3.jar"
+  },
+  {
+    "filename": "worldedit-mod-7.4.6.jar",
+    "mod_id": "worldedit",
+    "name": "WorldEdit",
+    "version": "7.4.6+7648-00664b0",
+    "size_bytes": 5166790,
+    "sha1": "8f7962199ec8b3fef214b7f81c07fcf2d1eac28f",
+    "sha256": "24f2338ac9d5e7205f15cdb4a118924c5d9cbd48ab0cabf8ba36b07b7d64c22b",
+    "download_url": "https://cdn.modrinth.com/data/1u6JkXh5/versions/ByRNkO83/worldedit-mod-7.4.6.jar"
+  },
+  {
+    "filename": "yet_another_config_lib_v3-3.9.12+26.3-fabric.jar",
+    "mod_id": "yet_another_config_lib_v3",
+    "name": "YetAnotherConfigLib",
+    "version": "3.9.12+26.3-fabric",
+    "size_bytes": 1127152,
+    "sha1": "f653be8298b329fb5c9a46b79a3116f62359e500",
+    "sha256": "58f92e6ba2aa8953ef173678f77fb75905f45c60896a9c71b22463baacdd7454",
+    "download_url": "https://cdn.modrinth.com/data/1eAoo2KR/versions/GAdyZJj9/yet_another_config_lib_v3-3.9.12%2B26.3-fabric.jar"
+  }
+]

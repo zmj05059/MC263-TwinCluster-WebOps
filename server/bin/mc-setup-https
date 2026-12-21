@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# ==============================================================================
+# /usr/local/bin/mc-setup-https
+# Automated Free Trusted HTTPS Certificate Issuance & 60-Day Auto-Renewal
+# Uses acme.sh DNS-01 Challenge (bypasses residential ISP TCP 80/443 blocks!)
+# Auto-detects DNS API credentials from /etc/ddns-go/config.yaml if present.
+# Usage:
+#   sudo mc-setup-https [域名, 默认 mc.example.com] [DNS服务商, 可自动识别]
+# ==============================================================================
+
+DOMAIN="${1:-mc.example.com}"
+PROVIDER_ARG="${2:-auto}"
+CERT_DIR="/etc/mc-webops/tls"
+DDNS_CFG=""
+for cand_cfg in /etc/ddns-go/config.yaml /root/.ddns_go_config.yaml /opt/ddns-go/.ddns_go_config.yaml; do
+  if [ -f "${cand_cfg}" ]; then
+    DDNS_CFG="${cand_cfg}"
+    break
+  fi
+done
+if [ -z "${DDNS_CFG}" ]; then
+  DETECTED_CFG="$(systemctl cat ddns-go 2>/dev/null | sed -n 's/.*-c[[:space:]]\+\([^[:space:]"'\'']\+\).*/\1/p' | head -n 1 || true)"
+  if [ -n "${DETECTED_CFG}" ] && [ -f "${DETECTED_CFG}" ]; then
+    DDNS_CFG="${DETECTED_CFG}"
+  fi
+fi
+ACME_BIN="/root/.acme.sh/acme.sh"
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "请使用 root 执行: sudo mc-setup-https ${DOMAIN}"
+  exit 1
+fi
+
+echo "=== [1/4] 准备 acme.sh 免费 SSL 证书自动化客户端 ==="
+dnf install -y curl openssl socat cronie >/dev/null 2>&1 || true
+systemctl enable --now crond >/dev/null 2>&1 || true
+
+if [ ! -x "${ACME_BIN}" ]; then
+  curl -fsSL https://get.acme.sh | sh -s email="admin@${DOMAIN#*.}"
+fi
+"${ACME_BIN}" --set-default-ca --server letsencrypt
+
+DNS_HOOK=""
+if [ "${PROVIDER_ARG}" = "auto" ] && [ -n "${DDNS_CFG}" ] && [ -f "${DDNS_CFG}" ]; then
+  echo "=== [2/4] 检测到本地 ddns-go 配置 (${DDNS_CFG})，正在自动提取 DNS API 凭据 ==="
+  PARSED="$(python3 - "${DDNS_CFG}" <<'PY'
+import re, sys
+lines = open(sys.argv[1], encoding="utf-8", errors="ignore").read().splitlines()
+in_dns = False
+dns_indent = 0
+fields = {"name": "", "id": "", "secret": ""}
+for line in lines:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#"):
+        continue
+    indent = len(line) - len(line.lstrip(" "))
+    if re.match(r"^dns:[ \t]*(?:#.*)?$", stripped):
+        in_dns = True
+        dns_indent = indent
+        continue
+    if in_dns:
+        if indent <= dns_indent and not stripped.startswith("-"):
+            if fields["name"]:
+                break
+            in_dns = False
+            continue
+        m = re.match(r"^(name|id|secret):[ \t]*(.*?)[ \t]*$", stripped)
+        if m:
+            k, val = m.group(1), m.group(2)
+            if (val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'")):
+                val = val[1:-1]
+            else:
+                val = val.split("#", 1)[0].strip()
+            fields[k] = val
+print(f"{fields['name'].lower()}|{fields['id']}|{fields['secret']}")
+PY
+)"
+  P_NAME="${PARSED%%|*}"
+  REST="${PARSED#*|}"
+  P_ID="${REST%%|*}"
+  P_SEC="${REST#*|}"
+
+  case "${P_NAME}" in
+    alidns|aliyun)
+      export Ali_Key="${P_ID}" Ali_Secret="${P_SEC}"
+      DNS_HOOK="dns_ali"
+      ;;
+    cloudflare)
+      if [ -n "${P_SEC}" ]; then
+        export CF_Token="${P_SEC}"
+      else
+        export CF_Token="${P_ID}"
+      fi
+      DNS_HOOK="dns_cf"
+      ;;
+    dnspod)
+      export DP_Id="${P_ID}" DP_Key="${P_SEC}"
+      DNS_HOOK="dns_dp"
+      ;;
+    tencentcloud|tencent)
+      export Tencent_SecretId="${P_ID}" Tencent_SecretKey="${P_SEC}"
+      DNS_HOOK="dns_tencent"
+      ;;
+    huaweicloud|huawei)
+      export HUAWEICLOUD_Username="${P_ID}" HUAWEICLOUD_Password="${P_SEC}"
+      DNS_HOOK="dns_huaweicloud"
+      ;;
+    namecheap)
+      export NAMECHEAP_USERNAME="${P_ID}" NAMECHEAP_API_KEY="${P_SEC}"
+      DNS_HOOK="dns_namecheap"
+      ;;
+    porkbun)
+      export PORKBUN_API_KEY="${P_ID}" PORKBUN_SECRET_API_KEY="${P_SEC}"
+      DNS_HOOK="dns_porkbun"
+      ;;
+    namesilo)
+      export Namesilo_Key="${P_SEC:-$P_ID}"
+      DNS_HOOK="dns_namesilo"
+      ;;
+    godaddy)
+      export GD_Key="${P_ID}" GD_Secret="${P_SEC}"
+      DNS_HOOK="dns_gd"
+      ;;
+  esac
+  if [ -n "${DNS_HOOK}" ]; then
+    echo "已从 ddns-go 自动匹配 DNS 接口: ${P_NAME} -> ${DNS_HOOK}"
+  fi
+elif [ "${PROVIDER_ARG}" != "auto" ]; then
+  DNS_HOOK="${PROVIDER_ARG}"
+fi
+
+if [ -z "${DNS_HOOK}" ]; then
+  cat <<EOF
+[提示] 未能自动识别 DNS API 凭据。请按你的域名服务商先导出对应环境变量后再运行本命令：
+  • Cloudflare:  export CF_Token="你的API_Token"           && mc-setup-https ${DOMAIN} dns_cf
+  • 阿里云 DNS:  export Ali_Key="AK" Ali_Secret="SK"       && mc-setup-https ${DOMAIN} dns_ali
+  • 腾讯云/DNSPod: export Tencent_SecretId="ID" Tencent_SecretKey="KEY" && mc-setup-https ${DOMAIN} dns_tencent
+  • Namecheap/Porkbun/Namesilo: 参见 https://github.com/acmesh-official/acme.sh/wiki/dnsapi
+EOF
+  exit 1
+fi
+
+echo "=== [3/4] 正在通过 DNS-01 验证向 Let's Encrypt 申请/核验 ${DOMAIN} 免费受信任证书 ==="
+set +e
+"${ACME_BIN}" --issue --dns "${DNS_HOOK}" -d "${DOMAIN}" --keylength ec-256
+ISSUE_RC=$?
+set -e
+# acme.sh 返回 0 表示新签发成功，返回 2 表示证书仍在有效期内无需重签（均属正常状态）
+if [ "${ISSUE_RC}" -ne 0 ] && [ "${ISSUE_RC}" -ne 2 ]; then
+  echo "证书申请失败，acme.sh 退出码: ${ISSUE_RC}"
+  exit "${ISSUE_RC}"
+fi
+
+echo "=== [4/4] 安装证书至 ${CERT_DIR} 并配置每 60 天自动静默续期热重载 ==="
+mkdir -p "${CERT_DIR}"
+"${ACME_BIN}" --install-cert -d "${DOMAIN}" --ecc \
+  --fullchain-file "${CERT_DIR}/fullchain.pem" \
+  --key-file "${CERT_DIR}/privkey.pem" \
+  --reloadcmd "chmod 600 ${CERT_DIR}/privkey.pem && systemctl restart mc-webops.service"
+
+echo "✅ 正规 HTTPS 证书签发并部署成功！"
+echo "   现在浏览器访问 https://${DOMAIN}:8443/ 将显示受信任的安全锁标志，且每 60 天自动续期。"

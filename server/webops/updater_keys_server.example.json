@@ -1,0 +1,21 @@
+{
+  "Note": "Generate real RSA-2048 keys via: python3 client/tools/generate_rsa_keypairs.py",
+  "publisher_key_id": "publisher_20261221",
+  "publisher_private_pem": "-----BEGIN PRIVATE KEY-----\n<GENERATED_RSA_2048_PRIVATE_KEY>\n-----END PRIVATE KEY-----\n",
+  "publisher_public_pem": "-----BEGIN PUBLIC KEY-----\n<GENERATED_RSA_2048_PUBLIC_KEY>\n-----END PUBLIC KEY-----\n",
+  "mirror_sync_token": "<GENERATED_RANDOM_64_HEX_TOKEN>",
+  "client_keys": {
+    "primary_20261221": {
+      "label": "默认客户端主密钥对 (Primary)",
+      "role": "primary",
+      "status": "active",
+      "public_pem": "-----BEGIN PUBLIC KEY-----\n<GENERATED_PRIMARY_CLIENT_PUBLIC_KEY>\n-----END PUBLIC KEY-----\n"
+    },
+    "backup_20261221": {
+      "label": "应急接管备用密钥对 (Backup Failover)",
+      "role": "backup",
+      "status": "active",
+      "public_pem": "-----BEGIN PUBLIC KEY-----\n<GENERATED_BACKUP_CLIENT_PUBLIC_KEY>\n-----END PUBLIC KEY-----\n"
+    }
+  }
+}

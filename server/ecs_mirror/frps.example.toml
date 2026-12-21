@@ -1,0 +1,9 @@
+bindAddr = "0.0.0.0"
+bindPort = 7000
+auth.method = "token"
+auth.token = "<REPLACE_WITH_STRONG_FRP_TOKEN>"
+allowPorts = [
+  { start = 25565, end = 25565 },
+  { start = 24454, end = 24454 },
+  { start = 19132, end = 19132 }
+]

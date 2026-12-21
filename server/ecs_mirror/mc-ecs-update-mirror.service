@@ -1,0 +1,16 @@
+[Unit]
+Description=MC 26.3 Signed Client Hot-Update Backup Mirror (:18480)
+After=network-online.target
+
+[Service]
+Type=simple
+User=root
+Environment=MC_MIRROR_PORT=18480
+Environment=MC_MIRROR_DATA=/var/lib/mc-ecs-mirror
+Environment=MC_MIRROR_KEYS=/opt/mc-ecs-mirror/mirror_keys.json
+ExecStart=/usr/bin/python3 /opt/mc-ecs-mirror/mc_ecs_update_mirror.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+{
+  "id": "mcedgerouter",
+  "name": "MC Edge Twin-Server Smart Compatibility & Bedrock/Java Router",
+  "version": "2026.12.21.2",
+  "description": "Routes Bedrock, Cross-Version Java, and Missing-Mod/Vanilla Java seamlessly to Crossplay while routing full 26.3 modpack players to Industrial with /hub, /ind, /twin and cross-server chat.",
+  "authors": [
+    "MCEdge"
+  ],
+  "dependencies": [
+    {
+      "id": "floodgate",
+      "optional": true
+    }
+  ],
+  "main": "me.mjiang.edgerouter.McEdgeTwinRouter"
+}

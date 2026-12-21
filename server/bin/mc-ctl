@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# /usr/local/bin/mc-ctl — Command-line Operations Utility for MC Edge Server v2.1
+MC_ROOT="/home/mcserver"
+
+usage() {
+  cat <<EOF
+用法: mc-ctl <命令> [参数]
+  status                查看 MC 服务、WebOps 服务与高可用巡检状态
+  start | stop | restart 启动 / 安全落盘停止 / 安全重启 MC 服务端
+  heal                  立即执行一次网络映射、SSH权限、防火墙与 WebOps 健康自检修复
+  console               进入 tmux 实时交互终端 (按 Ctrl+B 松开再按 D 退出不关服)
+  cmd "<指令>"          向运行中的服务端发送单条后台指令
+  versions              列出所有已准备的服务端版本目录
+  switch <版本目录名>   原子软链接升级或回退版本 (自动先执行双层保护备份)
+  backup                立即执行一次不断线热备 + Root 冷备
+  mods                  列出当前激活版本的启用/停用模组数量与明细
+EOF
+}
+
+cmd="${1:-help}"
+case "${cmd}" in
+  status)
+    echo "=== 当前软链版本: $(readlink -f "${MC_ROOT}/current" 2>/dev/null || echo 未设置) ==="
+    echo "=== 当前激活地图: $(readlink -f "${MC_ROOT}/shared/world" 2>/dev/null || echo 未设置) ==="
+    systemctl status mc-fabric.service mc-webops.service mc-ha-watchdog.timer --no-pager -l || true
+    ;;
+  start)
+    /usr/local/bin/mc-net-heal --on-mc-start >/dev/null 2>&1 || true
+    systemctl start mc-fabric.service
+    echo "MC 服务已下发启动（已同步校验符号链接白名单与网络映射）。"
+    ;;
+  stop)
+    if systemctl is-active --quiet mc-fabric.service; then
+      runuser -u mcserver -- tmux send-keys -t mc-fabric -l -- "say [系统维护] 服务器正在保存存档并关闭..." 2>/dev/null || true
+      runuser -u mcserver -- tmux send-keys -t mc-fabric Enter 2>/dev/null || true
+      runuser -u mcserver -- tmux send-keys -t mc-fabric -l -- "save-all flush" 2>/dev/null || true
+      runuser -u mcserver -- tmux send-keys -t mc-fabric Enter 2>/dev/null || true
+      sleep 3
+    fi
+    systemctl stop mc-fabric.service
+    echo "MC 服务已安全落盘关闭。"
+    ;;
+  restart)
+    "$0" stop
+    sleep 1
+    "$0" start
+    ;;
+  heal)
+    /usr/local/bin/mc-net-heal --verbose
+    ;;
+  console)
+    exec runuser -u mcserver -- tmux attach -t mc-fabric
+    ;;
+  cmd)
+    shift
+    runuser -u mcserver -- tmux send-keys -t mc-fabric -l -- "$*"
+    runuser -u mcserver -- tmux send-keys -t mc-fabric Enter
+    echo "已投递指令: $*"
+    ;;
+  versions)
+    cur="$(readlink -f "${MC_ROOT}/current" 2>/dev/null || true)"
+    for d in "${MC_ROOT}"/releases/*; do
+      [ -d "$d" ] || continue
+      mark="  "
+      [ "$(readlink -f "$d")" = "${cur}" ] && mark="* "
+      cnt=$(find "$d/mods" -maxdepth 1 -name "*.jar" 2>/dev/null | wc -l)
+      echo "${mark}$(basename "$d")  (模组: ${cnt})"
+    done
+    ;;
+  switch)
+    target="${2:-}"
+    [ -n "${target}" ] || { echo "请指定目标版本目录名，例如: mc-ctl switch fabric_26.3"; exit 1; }
+    tdir="${MC_ROOT}/releases/${target}"
+    [ -f "${tdir}/fabric-server-launch.jar" ] || { echo "错误: ${tdir}/fabric-server-launch.jar 不存在"; exit 1; }
+    echo "[1/4] 正在执行切换前热/冷双层保护备份..."
+    /usr/local/bin/mc-dual-backup.sh
+    echo "[2/4] 正在安全停止当前 MC 服务..."
+    "$0" stop || true
+    echo "[3/4] 正在同步 shared 软链接 (含 allowed_symlinks.txt) 并原子切换 current -> ${target} ..."
+    /usr/local/bin/mc-net-heal --on-mc-start >/dev/null 2>&1 || true
+    for item in world allowed_symlinks.txt server.properties whitelist.json ops.json banned-players.json banned-ips.json eula.txt; do
+      rm -rf "${tdir:?}/${item}"
+      ln -s "${MC_ROOT}/shared/${item}" "${tdir}/${item}"
+    done
+    chown -h mcserver:mcserver "${tdir}"/*
+    ln -sfn "${tdir}" "${MC_ROOT}/.current_next"
+    mv -Tf "${MC_ROOT}/.current_next" "${MC_ROOT}/current"
+    chown -h mcserver:mcserver "${MC_ROOT}/current"
+    echo "[4/4] 正在启动目标版本 ${target} ..."
+    systemctl start mc-fabric.service
+    echo "版本切换完成！当前运行: $(readlink -f "${MC_ROOT}/current")"
+    ;;
+  backup)
+    /usr/local/bin/mc-dual-backup.sh
+    ;;
+  mods)
+    cur="$(readlink -f "${MC_ROOT}/current")"
+    rel="$(basename "${cur}")"
+    echo "--- 已启用 (${cur}/mods) ---"
+    ls -1 "${cur}/mods"/*.jar 2>/dev/null | xargs -r -n1 basename
+    echo "--- 已停用 (${MC_ROOT}/disabled_mods/${rel}) ---"
+    ls -1 "${MC_ROOT}/disabled_mods/${rel}"/*.jar 2>/dev/null | xargs -r -n1 basename || true
+    ;;
+  *)
+    usage
+    ;;
+esac

@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+# ==============================================================================
+# /usr/local/bin/mc-net-heal
+# Production High-Availability Self-Healing & Fast Network Re-Mapping Guard
+# Modes:
+#   mc-net-heal --on-mc-start   (ExecStartPost hook when Minecraft starts/recovers)
+#   mc-net-heal --watchdog      (45s systemd timer health & anti-hang probe)
+#   mc-net-heal --verbose       (Manual CLI inspection & repair via `mc-ctl heal`)
+# ==============================================================================
+
+MODE="${1:---verbose}"
+MC_ROOT="/home/mcserver"
+MC_USER="mcserver"
+WEBOPS_PORT="8443"
+STATE_IPV6="/run/mc-edge-last-ipv6"
+
+log_msg() {
+  if [ "${MODE}" = "--verbose" ]; then
+    echo "[mc-net-heal] $*"
+  fi
+  logger -t mc-net-heal "$*" 2>/dev/null || true
+}
+
+# 1. Guard /root & SSH Public-Key StrictModes Permissions
+if [ -d /root ]; then
+  ROOT_MODE="$(stat -c '%a' /root 2>/dev/null || echo 700)"
+  if [ "${ROOT_MODE}" != "700" ] && [ "${ROOT_MODE}" != "550" ]; then
+    chmod 0700 /root
+    log_msg "Auto-repaired /root directory mode (${ROOT_MODE} -> 700) to protect SSH pubkey login"
+  fi
+fi
+if [ -d /root/.ssh ]; then
+  [ "$(stat -c '%a' /root/.ssh 2>/dev/null)" = "700" ] || chmod 0700 /root/.ssh
+  if [ -f /root/.ssh/authorized_keys ]; then
+    [ "$(stat -c '%a' /root/.ssh/authorized_keys 2>/dev/null)" = "600" ] || chmod 0600 /root/.ssh/authorized_keys
+  fi
+fi
+
+# 2. Guard Minecraft 26.3 allowed_symlinks.txt across shared/ and all releases/*
+if [ -d "${MC_ROOT}/shared" ]; then
+  ALLOW_FILE="${MC_ROOT}/shared/allowed_symlinks.txt"
+  if [ ! -s "${ALLOW_FILE}" ] || ! grep -q "/mnt/mc_backup" "${ALLOW_FILE}" 2>/dev/null; then
+    cat > "${ALLOW_FILE}" <<EOF
+[prefix]${MC_ROOT}/worlds
+[prefix]${MC_ROOT}/shared
+[prefix]${MC_ROOT}/releases
+[prefix]${MC_ROOT}/crossplay
+[prefix]${MC_ROOT}/hdd_logs_fallback
+[prefix]/mnt/mc_backup
+EOF
+    chown "${MC_USER}:${MC_USER}" "${ALLOW_FILE}" 2>/dev/null || true
+    log_msg "Updated ${ALLOW_FILE} for MC 26.3 multi-world & 320GB HDD log symlink validation"
+  fi
+  for rel in "${MC_ROOT}"/releases/*; do
+    [ -d "${rel}" ] || continue
+    if [ ! -L "${rel}/allowed_symlinks.txt" ] && [ ! -f "${rel}/allowed_symlinks.txt" ]; then
+      ln -s "${ALLOW_FILE}" "${rel}/allowed_symlinks.txt"
+      chown -h "${MC_USER}:${MC_USER}" "${rel}/allowed_symlinks.txt" 2>/dev/null || true
+    fi
+  done
+fi
+
+# 3. Guard Firewalld Dual-Stack Public Ports & Tailscale Trusted Interface
+if systemctl is-active --quiet firewalld 2>/dev/null; then
+  if ip link show tailscale0 >/dev/null 2>&1; then
+    if ! firewall-cmd --zone=trusted --query-interface=tailscale0 >/dev/null 2>&1; then
+      firewall-cmd --zone=trusted --add-interface=tailscale0 >/dev/null 2>&1 || true
+      firewall-cmd --permanent --zone=trusted --add-interface=tailscale0 >/dev/null 2>&1 || true
+      log_msg "Added tailscale0 to firewalld trusted zone"
+    fi
+  fi
+  for p in 1205/tcp 25565/tcp 19132/tcp 19132/udp 24454/udp 24455/udp 8443/tcp 18480/tcp 51820/udp; do
+    if ! firewall-cmd --query-port="${p}" >/dev/null 2>&1; then
+      firewall-cmd --add-port="${p}" >/dev/null 2>&1 || true
+      firewall-cmd --permanent --add-port="${p}" >/dev/null 2>&1 || true
+      log_msg "Restored firewalld open port ${p}"
+    fi
+  done
+fi
+
+# 4. Fast IPv6 & DDNS-Go Synchronization for Instant Re-Mapping
+CUR_V6="$(ip -6 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(lo|tailscale|docker)/ && !/deprecated/ {split($4,a,"/"); print a[1]; exit}')"
+PREV_V6="$(cat "${STATE_IPV6}" 2>/dev/null || true)"
+
+if systemctl list-unit-files ddns-go.service >/dev/null 2>&1; then
+  if ! systemctl is-active --quiet ddns-go.service; then
+    systemctl restart ddns-go.service 2>/dev/null || true
+    log_msg "ddns-go was inactive; restarted immediately"
+  elif [ -n "${CUR_V6}" ] && [ "${CUR_V6}" != "${PREV_V6}" ]; then
+    echo "${CUR_V6}" > "${STATE_IPV6}"
+    systemctl restart ddns-go.service 2>/dev/null || true
+    log_msg "Detected global IPv6 change (${PREV_V6:-none} -> ${CUR_V6}); triggered immediate ddns-go DNS sync"
+  elif [ "${MODE}" = "--on-mc-start" ] && [ -n "${CUR_V6}" ]; then
+    echo "${CUR_V6}" > "${STATE_IPV6}"
+  fi
+fi
+
+# 5. Guard Multi-Network IPv4 Tunnels & Velocity Twin-Server Gateway
+for tun_unit in mc-ecs-frpc.service natfrp.service mc-velocity.service mc-crossplay.service; do
+  if systemctl is-enabled --quiet "${tun_unit}" 2>/dev/null; then
+    if ! systemctl is-active --quiet "${tun_unit}" 2>/dev/null; then
+      systemctl restart "${tun_unit}" 2>/dev/null || true
+      log_msg "Auto-restarted inactive IPv4 game tunnel service: ${tun_unit}"
+    fi
+  fi
+done
+
+# 6. WebOps HTTPS Anti-Hang Self-Check
+if [ "${MODE}" = "--watchdog" ] || [ "${MODE}" = "--verbose" ]; then
+  if [ -f /etc/mc-webops/config.json ]; then
+    WEBOPS_PORT="$(python3 -c "import json; print(json.load(open('/etc/mc-webops/config.json')).get('bind_port', 8443))" 2>/dev/null || echo 8443)"
+  fi
+  if ! curl -sk --max-time 5 "https://127.0.0.1:${WEBOPS_PORT}/api/ping" | grep -q '"ok"'; then
+    sleep 2
+    if ! curl -sk --max-time 6 "https://127.0.0.1:${WEBOPS_PORT}/api/ping" | grep -q '"ok"'; then
+      log_msg "WebOps :${WEBOPS_PORT} failed local HTTPS health probe twice; restarting mc-webops.service"
+      systemctl restart mc-webops.service 2>/dev/null || true
+    fi
+  elif [ "${MODE}" = "--verbose" ]; then
+    log_msg "WebOps HTTPS :${WEBOPS_PORT} health probe OK (IPv6=${CUR_V6:-none})"
+  fi
+fi
+
+exit 0

@@ -1,0 +1,1918 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MC Edge WebOps 运维中心 2026.12.21</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #1e293b; --panel2: #273449; --border: #334155;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e;
+    --warn: #f59e0b; --err: #ef4444; --hot: #fb923c; --cold: #60a5fa;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif; background: var(--bg); color: var(--text); font-size: 14px; overflow-x: hidden; }
+  button, input, select, textarea { font-family: inherit; font-size: 13px; }
+  .hidden { display: none !important; }
+  #loginView { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .login-card { width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 28px; box-shadow: 0 20px 40px rgba(0,0,0,.45); }
+  .login-card h2 { margin: 0 0 6px; font-size: 20px; color: var(--accent); }
+  .login-card p { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; margin-bottom: 5px; color: var(--muted); font-size: 12px; }
+  input[type="text"], input[type="password"], input[type="number"], select, textarea {
+    width: 100%; padding: 9px 11px; background: #0b1220; border: 1px solid var(--border); border-radius: 7px; color: var(--text); outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  .btn { padding: 8px 14px; border: none; border-radius: 7px; cursor: pointer; font-weight: 600; background: var(--accent); color: #082f49; transition: opacity .15s, transform .08s; }
+  .btn:hover { opacity: .92; }
+  .btn:active { transform: scale(0.98); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-ok { background: var(--ok); color: #052e16; }
+  .btn-warn { background: var(--warn); color: #451a03; }
+  .btn-err { background: var(--err); color: #fff; }
+  .btn-ghost { background: var(--panel2); color: var(--text); border: 1px solid var(--border); }
+
+  /* Slim Top Bar (Unified Mobile Android & Desktop PC) */
+  header.topbar {
+    background: rgba(19, 28, 46, 0.96); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border); padding: 8px 14px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    position: sticky; top: 0; z-index: 40; min-height: 48px;
+  }
+  .topbar-left { display: flex; align-items: center; gap: 9px; flex-shrink: 0; }
+  .drawer-toggle {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px;
+    border-radius: 8px; border: 1px solid rgba(56,189,248,.4); background: rgba(56,189,248,.12);
+    color: var(--accent); font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap;
+  }
+  .drawer-toggle:hover, .drawer-toggle.open { background: rgba(56,189,248,.24); border-color: var(--accent); }
+  .brand-mini { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; color: var(--text); white-space: nowrap; }
+  .svc-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; box-shadow: 0 0 6px rgba(0,0,0,.4); }
+  .svc-dot.up { background: var(--ok); box-shadow: 0 0 8px rgba(34,197,94,.7); }
+  .svc-dot.down { background: var(--err); box-shadow: 0 0 8px rgba(239,68,68,.6); }
+
+  /* Multi-Route Status + Live/Avg Latency Strip */
+  .route-strip {
+    display: flex; align-items: center; gap: 6px; overflow-x: auto;
+    scrollbar-width: none; -ms-overflow-style: none; padding: 2px 0;
+  }
+  .route-strip::-webkit-scrollbar { display: none; }
+  .route-pill {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px;
+    border-radius: 999px; font-size: 11.5px; white-space: nowrap;
+    background: #0d1526; border: 1px solid var(--border); color: #dbeafe;
+  }
+  .route-pill.up { border-color: rgba(34,197,94,.42); background: rgba(21,128,61,.13); }
+  .route-pill.down { border-color: rgba(239,68,68,.42); background: rgba(185,28,28,.13); color: #fecaca; }
+  .r-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .r-dot.up { background: #22c55e; box-shadow: 0 0 5px #22c55e; }
+  .r-dot.down { background: #ef4444; box-shadow: 0 0 5px #ef4444; }
+  .r-ms { color: #7dd3fc; font-family: Consolas, monospace; font-weight: 600; }
+  .r-avg { color: var(--muted); font-size: 11px; font-family: Consolas, monospace; }
+
+  /* Collapsible Left Sidebar Drawer */
+  .drawer-backdrop {
+    position: fixed; inset: 0; background: rgba(2,6,23,.62); z-index: 48;
+    opacity: 0; pointer-events: none; transition: opacity .2s ease;
+  }
+  .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+  aside.left-drawer {
+    position: fixed; top: 0; left: 0; bottom: 0; width: 286px; max-width: 84vw;
+    background: #131c2e; border-right: 1px solid var(--border); z-index: 50;
+    transform: translateX(-102%); transition: transform .22s cubic-bezier(.16,1,.3,1);
+    display: flex; flex-direction: column; overflow-y: auto; box-shadow: 12px 0 32px rgba(0,0,0,.5);
+  }
+  aside.left-drawer.open { transform: translateX(0); }
+  .drawer-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 13px 15px; border-bottom: 1px solid var(--border); background: var(--panel);
+    position: sticky; top: 0; z-index: 2;
+  }
+  .drawer-hdr strong { color: var(--accent); font-size: 15px; }
+  .drawer-sec { padding: 12px 14px; border-bottom: 1px solid rgba(51,65,85,.7); }
+  .drawer-sec-title { font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: .5px; margin-bottom: 8px; text-transform: uppercase; }
+  .status-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .status-chip { background: #0b1220; border: 1px solid rgba(51,65,85,.8); border-radius: 7px; padding: 6px 8px; font-size: 12px; }
+  .status-chip.full { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
+  .status-chip small { display: block; color: var(--muted); font-size: 10.5px; margin-bottom: 2px; }
+  .status-chip b { font-size: 12.5px; word-break: break-all; }
+  .power-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
+  .power-grid .btn { padding: 9px 6px; font-size: 12.5px; text-align: center; }
+  .drawer-nav { display: flex; flex-direction: column; gap: 4px; }
+  .drawer-nav-btn {
+    width: 100%; text-align: left; padding: 9px 11px; border-radius: 7px;
+    border: 1px solid transparent; background: transparent; color: #cbd5e1;
+    font-weight: 600; cursor: pointer; transition: background .15s;
+  }
+  .drawer-nav-btn:hover { background: rgba(56,189,248,.1); }
+  .drawer-nav-btn.active { background: rgba(56,189,248,.16); color: var(--accent); border-color: rgba(56,189,248,.35); }
+
+  .badge { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--panel2); border: 1px solid var(--border); }
+  .badge.active { background: rgba(34,197,94,.18); color: #4ade80; border-color: #16a34a; }
+  .badge.inactive { background: rgba(239,68,68,.18); color: #f87171; border-color: #dc2626; }
+  .badge.warn { background: rgba(245,158,11,.18); color: #fbbf24; border-color: #d97706; }
+
+  nav.tabs { display: flex; gap: 4px; padding: 6px 14px 0; border-bottom: 1px solid var(--border); background: #131c2e; overflow-x: auto; scrollbar-width: none; }
+  nav.tabs::-webkit-scrollbar { display: none; }
+  .tab-btn { padding: 8px 12px; background: transparent; color: var(--muted); border: none; border-bottom: 2px solid transparent; cursor: pointer; font-weight: 600; white-space: nowrap; font-size: 12.5px; }
+  .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  main { max-width: 1420px; margin: 0 auto; padding: 14px 16px 44px; transition: padding-left .22s ease; }
+  @media (min-width: 1180px) {
+    body.drawer-pinned .drawer-backdrop { display: none; }
+    body.drawer-pinned header.topbar, body.drawer-pinned nav.tabs, body.drawer-pinned main { margin-left: 286px; }
+  }
+
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr)); gap: 13px; margin-bottom: 15px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 15px; min-width: 0; overflow-x: auto; }
+  .card h3 { margin: 0 0 10px; font-size: 14px; color: #cbd5e1; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  /* Secondary Confirmation Modal */
+  .modal-mask {
+    position: fixed; inset: 0; background: rgba(2,6,23,.74); backdrop-filter: blur(3px);
+    z-index: 90; display: flex; align-items: center; justify-content: center; padding: 18px;
+  }
+  .modal-box {
+    width: 100%; max-width: 410px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 20px; box-shadow: 0 20px 44px rgba(0,0,0,.6);
+  }
+  .modal-box h3 { margin: 0 0 8px; font-size: 17px; color: var(--text); }
+  .modal-box p { margin: 0 0 18px; color: #cbd5e1; font-size: 13.5px; line-height: 1.6; white-space: pre-line; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+  @media (max-width: 640px) {
+    header.topbar { padding: 7px 10px; gap: 7px; }
+    .brand-mini span.brand-txt { display: none; }
+    main { padding: 11px 10px 36px; }
+    .card { padding: 12px; }
+    #consoleBox { height: 285px; font-size: 11.5px; }
+    .stat-big { font-size: 19px; }
+    th, td { padding: 7px 7px; font-size: 12px; }
+  }
+  .stat-big { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+  .sub { color: var(--muted); font-size: 12px; line-height: 1.55; }
+  .bar { height: 7px; background: #0b1220; border-radius: 4px; overflow: hidden; margin: 6px 0; }
+  .bar > i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+  .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: 12.5px; margin-top: 8px; }
+  .kv-item { background: #131c2e; padding: 6px 9px; border-radius: 6px; border: 1px solid rgba(51,65,85,.7); }
+  .kv-item span { display: block; color: var(--muted); font-size: 11px; }
+  .kv-item b { color: var(--text); font-size: 13px; }
+  .temp-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+  .temp-table th, .temp-table td { padding: 5px 7px; border-bottom: 1px solid rgba(51,65,85,.6); text-align: left; }
+  .temp-warn { color: #fbbf24; font-weight: 700; }
+  .temp-hot { color: #f87171; font-weight: 700; }
+  #consoleBox { height: 370px; overflow-y: auto; background: #070b14; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-all; }
+  .log-warn { color: #fbbf24; }
+  .log-err { color: #f87171; }
+  .cmd-row { display: flex; gap: 8px; margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; background: rgba(15,23,42,.45); }
+  .row-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .out-box { margin-top: 12px; padding: 10px 12px; background: #070b14; border: 1px solid var(--border); border-radius: 7px; font-family: Consolas, monospace; font-size: 12.5px; white-space: pre-wrap; color: #a7f3d0; min-height: 38px; }
+  .toast { position: fixed; right: 20px; bottom: 20px; background: #0284c7; color: #fff; padding: 10px 16px; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.4); z-index: 99; font-weight: 600; }
+  .fam-row { background: rgba(30,41,59,.88); cursor: pointer; transition: background .15s; }
+  .fam-row:hover { background: rgba(56,189,248,.10); }
+  .fam-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .fam-arrow { display: inline-block; width: 16px; color: var(--accent); font-weight: 700; user-select: none; }
+  .hist-row { background: #0d1526; }
+  .hist-indent { padding-left: 36px !important; border-left: 3px solid rgba(56,189,248,.45); }
+  .tree-branch { color: #64748b; font-family: Consolas, monospace; margin-right: 6px; }
+  .seed-tag { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 11.5px; font-family: Consolas, monospace; background: rgba(56,189,248,.14); color: #7dd3fc; border: 1px solid rgba(56,189,248,.3); }
+  .preset-banner { margin-top: 6px; padding: 8px 10px; border-radius: 7px; background: #0b1220; border: 1px solid rgba(56,189,248,.28); color: #bae6fd; font-size: 12px; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<div id="loginView">
+  <div class="login-card">
+    <h2>MC Edge WebOps 运维中心</h2>
+    <p>家庭 openEuler 游戏服务器远程管理后端</p>
+    <div class="field">
+      <label>管理员账号</label>
+      <input type="text" id="loginUser" value="admin" autocomplete="username">
+    </div>
+    <div class="field">
+      <label>访问密码</label>
+      <input type="password" id="loginPass" placeholder="请输入管理员密码" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+    </div>
+    <div id="loginErr" style="color:var(--err);font-size:12px;margin-bottom:10px;"></div>
+    <button class="btn" style="width:100%;padding:10px;" onclick="doLogin()">登录控制台</button>
+  </div>
+</div>
+
+<div id="appView" class="hidden">
+  <!-- Left Collapsible Toolbar Drawer (Unified Mobile Android & Desktop PC) -->
+  <div id="drawerBackdrop" class="drawer-backdrop" onclick="toggleDrawer(false)"></div>
+  <aside id="leftDrawer" class="left-drawer" aria-label="服务器状态与电源工具栏">
+    <div class="drawer-hdr">
+      <strong>⚙️ 状态与电源工具栏</strong>
+      <button class="btn btn-ghost" style="padding:4px 9px;font-size:12px;" onclick="toggleDrawer(false)">✕ 收起</button>
+    </div>
+
+    <div class="drawer-sec">
+      <div class="drawer-sec-title">服务端实时状态</div>
+      <div class="status-list">
+        <div class="status-chip full">
+          <span>运行状态</span>
+          <span class="badge" id="hdrState">检测中</span>
+        </div>
+        <div class="status-chip">
+          <small>在线玩家</small>
+          <b id="hdrPlayers">0 / 10</b>
+        </div>
+        <div class="status-chip">
+          <small>当前地图</small>
+          <b id="hdrWorld">-</b>
+        </div>
+        <div class="status-chip">
+          <small>运行核心</small>
+          <b id="hdrRelease">-</b>
+        </div>
+        <div class="status-chip">
+          <small>物理主机</small>
+          <b id="hdrHost">-</b>
+        </div>
+      </div>
+    </div>
+
+    <div class="drawer-sec">
+      <div class="drawer-sec-title">服务启停控制（需二次确认）</div>
+      <div class="power-grid">
+        <button class="btn btn-ok" onclick="requestSvcConfirm('start')">▶ 启动服</button>
+        <button class="btn btn-warn" onclick="requestSvcConfirm('restart')">↻ 重启服</button>
+        <button class="btn btn-err" onclick="requestSvcConfirm('stop')">■ 停服</button>
+      </div>
+    </div>
+
+    <div class="drawer-sec">
+      <div class="drawer-sec-title">功能板块导航</div>
+      <div class="drawer-nav">
+        <button class="drawer-nav-btn active" data-tab="dash" onclick="switchTab('dash')">📊 硬件温度与控制台</button>
+        <button class="drawer-nav-btn" data-tab="hot" onclick="switchTab('hot')">🔥 热操作中心 (免重启)</button>
+        <button class="drawer-nav-btn" data-tab="worlds" onclick="switchTab('worlds')">🗺️ 地图种子与多世界门</button>
+        <button class="drawer-nav-btn" data-tab="updater" onclick="switchTab('updater')">📡 客户端热更新推送</button>
+        <button class="drawer-nav-btn" data-tab="mods" onclick="switchTab('mods')">🧩 模组管理 (冷操作)</button>
+        <button class="drawer-nav-btn" data-tab="vers" onclick="switchTab('vers')">🚀 版本升级与回退</button>
+        <button class="drawer-nav-btn" data-tab="cfg" onclick="switchTab('cfg')">📝 配置文件编辑与释义</button>
+      </div>
+    </div>
+
+    <div class="drawer-sec" style="border-bottom:none;">
+      <div class="drawer-sec-title">低频遥测采样与会话</div>
+      <select id="pollIntervalSel" style="margin-bottom:8px;" onchange="updateTelemetryTimer()" title="硬件遥测低频采样间隔">
+        <option value="15000" selected>硬件采样: 每 15 秒</option>
+        <option value="30000">硬件采样: 每 30 秒</option>
+        <option value="60000">硬件采样: 每 60 秒</option>
+        <option value="0">硬件采样: 仅手动刷新</option>
+      </select>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button class="btn btn-ghost" onclick="refreshTelemetry(true)">🔄 立即刷新</button>
+        <button class="btn btn-ghost" onclick="doLogout()">退出登录</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Secondary Confirmation Modal for Start / Restart / Stop -->
+  <div id="confirmModal" class="modal-mask hidden" onclick="if(event.target===this)closeConfirmModal()">
+    <div class="modal-box">
+      <h3 id="confirmTitle">确认执行操作？</h3>
+      <p id="confirmDesc">请确认是否继续。</p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeConfirmModal()">取消</button>
+        <button class="btn" id="confirmOkBtn" onclick="executeConfirmedSvcAction()">确认执行</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Slim Top Bar: Drawer Toggle + Multi-Route Red/Green Status & Live/Avg Latency -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="drawerToggleBtn" class="drawer-toggle" onclick="toggleDrawer()" title="展开或收起左侧服务状态与启停工具栏">☰ 工具栏</button>
+      <div class="brand-mini" title="绿点代表 Minecraft 游戏服运行中，红点代表已停止">
+        <i id="topSvcDot" class="svc-dot"></i>
+        <span class="brand-txt">MC Edge</span>
+      </div>
+    </div>
+    <div id="topRouteStrip" class="route-strip" title="各连接线路在线状态与低频采样延迟（当前延迟 / 平均延迟）">
+      <span class="route-pill"><i class="r-dot"></i> 多线延迟采集中...</span>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="dash" onclick="switchTab('dash', this)">📊 温度与控制台</button>
+    <button class="tab-btn" data-tab="hot" onclick="switchTab('hot', this)">🔥 热操作</button>
+    <button class="tab-btn" data-tab="worlds" onclick="switchTab('worlds', this)">🗺️ 地图种子与多世界门</button>
+    <button class="tab-btn" data-tab="updater" onclick="switchTab('updater', this)">📡 客户端热更新</button>
+    <button class="tab-btn" data-tab="mods" onclick="switchTab('mods', this)">🧩 模组</button>
+    <button class="tab-btn" data-tab="vers" onclick="switchTab('vers', this)">🚀 版本</button>
+    <button class="tab-btn" data-tab="cfg" onclick="switchTab('cfg', this)">📝 配置</button>
+  </nav>
+
+  <main>
+    <!-- TAB 1: HARDWARE TELEMETRY & CONSOLE -->
+    <section id="tab-dash">
+      <div class="grid-4">
+        <div class="card">
+          <h3>
+            <span>🌡️ CPU 温度统计 (当前/均值/峰值)</span>
+            <button class="btn btn-ghost" style="padding:2px 7px;font-size:11px;" onclick="resetTelemetryStats()" title="重置平均值与峰值统计">重置峰值</button>
+          </h3>
+          <div class="stat-big" id="primaryTempTxt">-- °C</div>
+          <div class="sub" id="statsSinceTxt">统计起点: -</div>
+          <table class="temp-table">
+            <thead><tr><th>传感器位置</th><th>当前</th><th>平均</th><th>历史峰值</th></tr></thead>
+            <tbody id="tempTableBody"><tr><td colspan="4" class="sub">正在读取传感器...</td></tr></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3><span>💻 处理器负载与队列</span><span id="cpuCoresTxt" class="sub">-</span></h3>
+          <div class="stat-big" id="cpuPctTxt">0%</div>
+          <div class="bar"><i id="cpuBar" style="width:0%"></i></div>
+          <div class="sub" id="cpuModelTxt" style="margin-bottom:4px;">-</div>
+          <div class="kv-grid">
+            <div class="kv-item"><span>运行平均占用</span><b id="cpuAvgTxt">0%</b></div>
+            <div class="kv-item"><span>历史峰值占用</span><b id="cpuPeakTxt">0%</b></div>
+            <div class="kv-item"><span>系统负载 (1/5/15分)</span><b id="cpuLoadTxt">0 / 0 / 0</b></div>
+            <div class="kv-item"><span>主机连续运行</span><b id="uptimeTxt">0 小时</b></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3><span>🧠 物理内存与 MC JVM 进程</span><span id="mcPidTxt" class="sub">进程未启动</span></h3>
+          <div class="stat-big" id="memTxt">0 / 0 MB</div>
+          <div class="bar"><i id="memBar" style="width:0%"></i></div>
+          <div class="kv-grid">
+            <div class="kv-item"><span>可用空闲 / 系统缓存</span><b id="memAvailCacheTxt">-</b></div>
+            <div class="kv-item"><span>内存均值 / 峰值</span><b id="memAvgPeakTxt">-</b></div>
+            <div class="kv-item"><span>MC 进程内存 (当前/峰值)</span><b id="jvmRssTxt">0 / 0 MB</b></div>
+            <div class="kv-item"><span>Swap 交换区 / 线程数</span><b id="swapThreadsTxt">-</b></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3><span>💿 磁盘空间 & 网卡流量</span><span id="rconBadge" class="sub">RCON 检测中</span></h3>
+          <div id="diskList" class="sub">加载中...</div>
+          <div class="kv-grid" style="margin-top:8px;">
+            <div class="kv-item"><span>实时收/发速率</span><b id="netRateTxt">0 / 0 KB/s</b></div>
+            <div class="kv-item"><span>累计接收/发送流量</span><b id="netTotalTxt">0 / 0 MB</b></div>
+          </div>
+          <div class="sub" id="onlineNamesTxt" style="margin-top:7px;">当前暂无玩家在线</div>
+          <div class="sub" id="logStorageTxt" style="margin-top:4px;color:#7dd3fc;">📁 日志存储: 检测中...</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>
+          <span>🖥️ 实时交互控制台 (latest.log + 本地 RCON 毫秒级同步回显)</span>
+          <span>
+            <label style="font-weight:normal;font-size:12px;margin-right:10px;"><input type="checkbox" id="autoScrollChk" checked> 自动滚屏</label>
+            <button class="btn btn-ghost" style="padding:4px 9px;font-size:12px;" onclick="clearConsoleView()">清空屏幕</button>
+          </span>
+        </h3>
+        <div id="consoleBox"></div>
+        <div class="cmd-row">
+          <input type="text" id="cmdInput" placeholder="输入服务端指令（无需加 /，例如: list、spark tps、spark health、whitelist list、say 大家好）..." onkeydown="if(event.key==='Enter')sendConsoleCmd()">
+          <button class="btn" onclick="sendConsoleCmd()">发送指令</button>
+        </div>
+        <div id="cmdReply" class="out-box">等待指令输入...</div>
+      </div>
+    </section>
+
+    <!-- TAB 2: HOT OPERATIONS -->
+    <section id="tab-hot" class="hidden">
+      <div class="grid-2">
+        <div class="card">
+          <h3 style="color:var(--hot)">🔥 白名单与玩家权限热操作（免重启、即时同步回显）</h3>
+          <div class="field">
+            <label>目标玩家英文 ID</label>
+            <input type="text" id="hotPlayer" placeholder="例如: Steve">
+          </div>
+          <div class="field">
+            <label>附加原因 / 参数（踢人或封禁可选）</label>
+            <input type="text" id="hotReason" placeholder="可选说明">
+          </div>
+          <div class="row-actions">
+            <button class="btn btn-ok" onclick="runHot('whitelist_add')">+ 加入白名单</button>
+            <button class="btn btn-warn" onclick="runHot('whitelist_remove')">- 移除白名单</button>
+            <button class="btn btn-ghost" onclick="runHot('whitelist_list')">查看白名单列表</button>
+            <button class="btn btn-ghost" onclick="runHot('op')">授予 OP</button>
+            <button class="btn btn-ghost" onclick="runHot('deop')">撤销 OP</button>
+            <button class="btn btn-warn" onclick="runHot('kick')">踢出玩家</button>
+            <button class="btn btn-err" onclick="runHot('ban')">封禁</button>
+            <button class="btn btn-ghost" onclick="runHot('pardon')">解封</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="color:var(--hot)">🔥 全服大屏广播、Spark 性能诊断与不断线热备份</h3>
+          <div class="field">
+            <label>全服屏幕中央标题 + 聊天栏公告</label>
+            <div style="display:flex;gap:8px;">
+              <input type="text" id="broadcastMsg" placeholder="例如: 5分钟后执行在线热备份，大家无需下线！">
+              <button class="btn" onclick="runHot('broadcast', document.getElementById('broadcastMsg').value)">发送广播</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>性能监控、数据包重载与在线热备</label>
+            <div class="row-actions">
+              <button class="btn btn-ok" onclick="runHot('hot_backup')">📦 立即在线热备份 (不断线)</button>
+              <button class="btn btn-ghost" onclick="runHot('save_flush')">强制内存落盘</button>
+              <button class="btn btn-ghost" onclick="runHot('spark_tps')">查看 Spark TPS</button>
+              <button class="btn btn-ghost" onclick="runHot('spark_health')">Spark 健康报告</button>
+              <button class="btn btn-ghost" onclick="runHot('spark_profile')">Spark 30秒火焰图采样</button>
+              <button class="btn btn-ghost" onclick="runHot('reload_datapacks')">重载数据包 (/reload)</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Chunky 在线区块预生成（闲时跑图消除探索卡顿）</label>
+            <div class="row-actions">
+              <input type="number" id="chunkyRad" value="2000" style="width:105px;" title="半径(格)">
+              <button class="btn btn-ghost" onclick="runHot('chunky_start', document.getElementById('chunkyRad').value)">开始预生成</button>
+              <button class="btn btn-ghost" onclick="runHot('chunky_progress')">查看进度</button>
+              <button class="btn btn-ghost" onclick="runHot('chunky_pause')">暂停</button>
+              <button class="btn btn-ghost" onclick="runHot('chunky_continue')">继续</button>
+              <button class="btn btn-err" onclick="runHot('chunky_cancel')">取消</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="hotOut" class="out-box">热操作执行回显区...</div>
+    </section>
+
+    <!-- TAB 3: SEED WORLD GENERATOR / INDENTED WORLD FAMILY TREE / MULTIWORLD & 3 PORTAL SCENARIOS -->
+    <section id="tab-worlds" class="hidden">
+      <div style="margin-bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span class="badge active" style="font-size:12.5px;padding:4px 10px;">模块 A · 主世界根地图库与在线种子生图</span>
+        <span class="sub">用于新建或切换服务器的主地图根存档（<code>shared/world</code>）以及展开回滚历史版本快照。</span>
+      </div>
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <h3 style="color:var(--ok)">🌱 输入种子在线生成全新游戏地图 (适配 Terralith 2.6.5 + 工业 + 光影)</h3>
+          <div class="sub" style="margin-bottom:10px;">支持直接输入任意数字/英文种子，或从下方精选山水/工业神种库一键填入；同名地图会自动归入同一归属族系并保留旧版本为可展开的历史记录。</div>
+          <div class="field">
+            <label>✨ 一键套用精选推荐种子（可选，选中后自动填入种子与建议名）</label>
+            <select id="seedPresetSel" onchange="applySeedPreset()">
+              <option value="">-- 手动自定义输入种子（或点此选择精选工业/光影山水种子） --</option>
+            </select>
+            <div id="seedPresetDesc" class="preset-banner hidden"></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="field">
+              <label>新地图归属名称（如 山水工业服）</label>
+              <input type="text" id="newWorldFamily" placeholder="例如: 山水工业服">
+            </div>
+            <div class="field">
+              <label>地图种子数值 / 字符串（留空为随机种子）</label>
+              <input type="text" id="newWorldSeed" placeholder="例如: 7215514390165603213">
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="field">
+              <label>默认游戏模式</label>
+              <select id="newWorldGm">
+                <option value="survival" selected>生存模式 (survival)</option>
+                <option value="creative">创造模式 (creative)</option>
+                <option value="adventure">冒险模式 (adventure)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>世界难度</label>
+              <select id="newWorldDiff">
+                <option value="normal" selected>普通 (normal)</option>
+                <option value="hard">困难 (hard)</option>
+                <option value="easy">简单 (easy)</option>
+                <option value="peaceful">和平 (peaceful)</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:4px;">
+            <label style="font-size:12.5px;color:var(--text);cursor:pointer;">
+              <input type="checkbox" id="newWorldActivateChk" checked> 生成后自动留存旧档备份、切换至此新地图并重启开服生图
+            </label>
+            <button class="btn btn-ok" id="btnCreateSeedWorld" onclick="createSeededWorld()">🚀 按此种子创建地图</button>
+          </div>
+          <div id="seedCreateStatus" class="sub" style="margin-top:8px;color:var(--ok);"></div>
+        </div>
+
+        <div class="card">
+          <h3 style="color:var(--accent)">📤 从笔记本本地上传存档 (.zip / .tar.gz)</h3>
+          <div class="sub" style="margin-bottom:10px;">可直接将单人模式 <code>saves/你的存档</code> 压缩为 <code>.zip</code> 上传（上限 2GB）；后端会自动识别内部 <code>level.dat</code> 层级并归入对应地图族系。</div>
+          <div class="field">
+            <label>入库地图归属名称（英文/中文/下划线均可，留空则使用压缩包名）</label>
+            <input type="text" id="uploadWorldName" placeholder="例如: my_industrial_world">
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+            <input type="file" id="uploadWorldFile" accept=".zip,.gz,.tgz" style="max-width:290px;">
+            <button class="btn" id="btnUploadWorld" onclick="uploadLocalWorld()">⬆ 上传并导入地图库</button>
+          </div>
+          <div id="worldUploadStatus" class="sub" style="margin-top:8px;color:var(--accent);"></div>
+          <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <div>
+                <b style="font-size:13px;">📸 快速为当前运行地图固化历史节点</b>
+                <div class="sub">不断线执行 save-all flush 并归入当前地图的缩进历史版本列表</div>
+              </div>
+              <button class="btn btn-ghost" onclick="createBackupFromTab()">+ 立即保存当前地图快照</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <h3>
+          <span>🗂️ 游戏地图归属与多版本历史树（点击任意地图“最近版本”行可展开/折叠该地图已保存的历史版本）</span>
+          <span class="row-actions">
+            <button class="btn btn-err" style="padding:5px 10px;font-size:12px;" onclick="deleteSelectedWorlds()">🗑 将勾选非运行地图移入机械盘 7 天回收站</button>
+            <button class="btn btn-ghost" style="padding:5px 10px;font-size:12px;" onclick="loadWorldsAndBackups()">🔄 刷新地图树</button>
+          </span>
+        </h3>
+        <div class="sub" style="margin-bottom:10px;">
+          排版说明：主行展示每张地图的<b>最近/当前启用版本</b>，点击主行或右侧「历史版本 (N)」即可<b>向下缩进展开</b>隶属于同一张地图的所有历史分支目录与热/冷时间点快照；<b>当前运行中的地图已强制加锁禁止删除</b>。
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width:36px;">选</th>
+              <th>地图归属名称 / 缩进历史版本明细</th>
+              <th style="width:155px;">更新时间</th>
+              <th style="width:95px;">体积</th>
+              <th style="width:150px;">状态 / 类型</th>
+              <th style="width:270px;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="worldsTbody"></tbody>
+        </table>
+      </div>
+
+      <!-- MODULE B: CLEARLY SEPARATED MULTIWORLD, 3 PORTAL SCENARIOS & TWIN-SERVER CLUSTER ORCHESTRATOR -->
+      <div class="card" style="margin-bottom:16px;border-left:4px solid #a855f7;background:linear-gradient(180deg, rgba(88,28,135,0.14), rgba(30,41,59,0.95));">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+          <div>
+            <span class="badge" style="background:#581c87;color:#f3e8ff;border:1px solid #a855f7;font-size:12.5px;padding:4px 10px;">模块 B · 主地图运行期多世界、三大传送门场景与双子服权限维护中心</span>
+            <div class="sub" style="margin-top:5px;">功能区分说明：不同于上方替换主地图的「模块 A」，本模块是在<b>主地图已经稳定运行</b>的前提下，在线挂载独立副世界（Multiworld）、登记自定义传送门（Custom Portals）、调配手机基岩版双子服群组及授予四级玩家指令权限（<code>/home</code> <code>/tpa</code> <code>/tp</code> <code>/spawn</code>）。</div>
+          </div>
+          <button class="btn btn-ghost" onclick="loadMultiworldOverview()">🔄 刷新多世界与双子服状态</button>
+        </div>
+
+        <div class="card" style="margin-bottom:14px;background:var(--panel2);">
+          <h3 style="color:#c084fc;">📱💻 场景三：Velocity 手机基岩版 & 电脑 Java 版双子服群组联动控制</h3>
+          <div id="clusterStatusBox" class="sub" style="margin-bottom:10px;">正在检测双子服群组运行状态...</div>
+          <div class="row-actions">
+            <button class="btn btn-ok" onclick="clusterSvcConfirm('crossplay','start','启动互通共生服')">▶ 启动互通共生服</button>
+            <button class="btn btn-warn" onclick="clusterSvcConfirm('crossplay','restart','安全保存并重启互通共生服')">↻ 重启互通共生服</button>
+            <button class="btn btn-err" onclick="clusterSvcConfirm('crossplay','stop','安全保存并停止互通共生服')">■ 停止互通共生服</button>
+            <button class="btn btn-ghost" onclick="clusterSvcConfirm('velocity','restart','重启 Velocity 跨端总网关')">↻ 重启 Velocity 网关</button>
+            <button class="btn btn-ghost" onclick="runMwAction({op:'sync_whitelist'}, '双服白名单已同步重载')">🔗 一键同步主服白名单至互通服</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card" style="background:var(--panel2);">
+            <h3 style="color:#38bdf8;">🌍 场景一：在线挂载独立地图文件子世界 (Multiworld 引擎)</h3>
+            <div class="sub" style="margin-bottom:10px;">无需停服换图，直接在当前运行服务端内创建/挂载平坦地皮商业界或可定期刷新的采矿资源界。</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div class="field">
+                <label>子世界英文 ID（如 shop_plots / mine_world）</label>
+                <input type="text" id="mwNewName" placeholder="例如: shop_plots">
+              </div>
+              <div class="field">
+                <label>挂载到哪个子服</label>
+                <select id="mwTargetSrv">
+                  <option value="industrial">工业核电主服 (industrial)</option>
+                  <option value="crossplay">手机电脑互通共生服 (crossplay)</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div class="field">
+                <label>地形生成器类型</label>
+                <select id="mwGenType">
+                  <option value="FLAT">平坦商业地皮/创造界 (FLAT)</option>
+                  <option value="NORMAL" selected>标准/Terralith 资源探险界 (NORMAL)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>可选种子 / 用途备注</label>
+                <input type="text" id="mwNewDesc" placeholder="例如: 主城商业街地皮世界">
+              </div>
+            </div>
+            <button class="btn btn-ok" onclick="createMwSubworld()">+ 在线创建并挂载独立子世界</button>
+            <div style="margin-top:12px;max-height:210px;overflow:auto;">
+              <table>
+                <thead><tr><th>子世界 ID</th><th>所属服/类型</th><th>用途说明</th><th>在线传送玩家</th></tr></thead>
+                <tbody id="mwSubworldsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="background:var(--panel2);">
+            <h3 style="color:#fbbf24;">⛩️ 场景二：自定义传送门配对台账 & 四级玩家功能指令授权</h3>
+            <div class="sub" style="margin-bottom:8px;">登记游戏内 <code>Custom Portals</code> 门框材质与目标维度配对，并为玩家分配 <code>/home</code> <code>/tpa</code> <code>/tp</code> <code>/spawn</code> 四级指令权限。</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <input type="text" id="portalRuleName" placeholder="传送门名称 (如: 冒险副本大厅门)">
+              <input type="text" id="portalFrameBlk" placeholder="门框材质与符文 (如: 哭泣黑曜石+紫符文)">
+            </div>
+            <div style="display:flex;gap:8px;margin-top:8px;margin-bottom:10px;">
+              <input type="text" id="portalTargetTxt" placeholder="目标世界或地标 (如: multiworld:mine_world)">
+              <button class="btn" style="white-space:nowrap;" onclick="addPortalScenarioRule()">+ 登记传送门</button>
+            </div>
+            <div style="max-height:135px;overflow:auto;margin-bottom:12px;">
+              <table>
+                <thead><tr><th>传送门场景</th><th>门框 / 触发方式</th><th>通往目标</th><th>操作</th></tr></thead>
+                <tbody id="portalRulesTbody"></tbody>
+              </table>
+            </div>
+
+            <div style="border-top:1px solid var(--border);padding-top:10px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+                <b style="font-size:12.5px;color:#fde68a;">🎖️ 四级功能指令权限分配 (双子服同步生效 · 手机玩家带 . 前缀)</b>
+                <button class="btn btn-ghost" style="padding:3px 8px;font-size:11.5px;" onclick="runMwAction({op:'bootstrap_tiers'}, '已初始化双子服四级指令权限组')">⚙ 一键校准四级权限组</button>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input type="text" id="permPlayerName" placeholder="玩家ID (如 Steve 或手机 .Alex)" style="max-width:190px;">
+                <select id="permTierSel" style="max-width:250px;">
+                  <option value="default">Lv.0 普通玩家 (3家 / tpa / spawn / back / 圈地开店)</option>
+                  <option value="vip">Lv.1 VIP核心好友 (8家 / 随身工作台&末影箱 / 昵称)</option>
+                  <option value="moderator">Lv.2 领地协管员 (免确认 /tp / fly飞行 / Ledger查账)</option>
+                  <option value="admin">Lv.4 服主最高管理员 (/setspawn / setwarp / 回滚 / 多世界)</option>
+                </select>
+                <button class="btn btn-ok" onclick="assignPlayerTier()">授予权限等级</button>
+              </div>
+              <div id="assignedRolesBox" class="sub" style="margin-top:6px;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <h3>
+          <span>🗑️ 320GB 机械硬盘 7 天自动清理回收站 (<span id="recyclePathTxt">-</span>)</span>
+          <span class="badge" id="hddMountBadge">检测中</span>
+        </h3>
+        <table>
+          <thead><tr><th>原地图名</th><th>移入时间</th><th>自动彻底清除倒计时</th><th>体积</th><th>操作</th></tr></thead>
+          <tbody id="recycleTbody"></tbody>
+        </table>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>🔥 全部热备份归档总表 (/home/mcserver/backups)</h3>
+          <table><thead><tr><th>文件名</th><th>时间</th><th>大小</th><th>操作</th></tr></thead><tbody id="hotBakTbody"></tbody></table>
+        </div>
+        <div class="card">
+          <h3>❄️ Root 隔离冷备份总表 (/root/mc_cold_backups)</h3>
+          <table><thead><tr><th>文件名</th><th>时间</th><th>大小</th><th>操作</th></tr></thead><tbody id="coldBakTbody"></tbody></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3B: CLIENT HOT-UPDATER PUSH & PRIMARY/BACKUP RSA KEYPAIR CENTER -->
+    <section id="tab-updater" class="hidden">
+      <div class="card" style="margin-bottom:16px;border-left:4px solid var(--ok);">
+        <h3>
+          <span>📡 朋友客户端三通道签名热更新发布台（免重发 900MB 整合包 · 一键增量同步模组与配置）</span>
+          <button class="btn btn-ghost" style="padding:4px 10px;font-size:12px;" onclick="loadUpdaterCenter()">🔄 刷新状态</button>
+        </h3>
+        <div class="sub" style="margin-bottom:10px;">
+          朋友只需在已分发的 <code>20261221</code> 客户端目录双击 <b><code>【一键同步服务器最新模组与配置】在线热更新.bat</code></b>，即会通过 RSA-2048 私钥签名依次握手以下三条高可用下载桥梁，自动增量同步你在下方添加的模组与配置文件。
+        </div>
+        <div id="updaterChannelsBox" class="row-actions" style="margin-bottom:12px;"></div>
+        <div style="display:grid;grid-template-columns:220px 1fr auto;gap:10px;align-items:end;">
+          <div class="field" style="margin:0;">
+            <label>发布版本号（建议日期+序号）</label>
+            <input type="text" id="updRelVer" placeholder="例如: 20261221.2">
+          </div>
+          <div class="field" style="margin:0;">
+            <label>向朋友展示的本次更新说明</label>
+            <input type="text" id="updRelNotes" placeholder="例如: 新增星系模组或更新服务器配置...">
+          </div>
+          <button class="btn btn-ok" style="padding:10px 16px;" onclick="publishClientUpdate()">🚀 生成签名清单并推送至三通道（含阿里云备用节点）</button>
+        </div>
+        <div id="updPublishMeta" class="sub" style="margin-top:8px;color:var(--ok);"></div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <h3 style="color:#fbbf24;">🔐 客户端访问公私钥对与主/备无缝接管控制</h3>
+          <div class="sub" style="margin-bottom:10px;">外部无密钥爬虫访问热更新端口会被直接 <code>403</code> 拒绝；当你在此<b>弃用默认主公私钥</b>时，朋友电脑上的更新脚本会自动捕获弃用信号并<b>无缝切换内置备用公私钥</b>完成更新拉取！</div>
+          <table>
+            <thead><tr><th>密钥槽位</th><th>公钥指纹</th><th>当前状态</th><th>安全切换操作</th></tr></thead>
+            <tbody id="updKeysTbody"></tbody>
+          </table>
+          <div style="margin-top:12px;">
+            <b style="font-size:12.5px;">📜 最近朋友客户端签名拉取审计记录</b>
+            <div style="max-height:140px;overflow:auto;margin-top:5px;">
+              <table>
+                <thead><tr><th>时间</th><th>朋友 IP</th><th>使用密钥</th><th>同步动作</th></tr></thead>
+                <tbody id="updPullLogsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="color:var(--accent);">⬆ 上传要推送给朋友客户端的新模组 / 光影 / 配置文件</h3>
+          <div class="field">
+            <label>目标客户端目录类型</label>
+            <select id="updTargetSlot" onchange="syncUpdRelPreview()">
+              <option value="instances/26.3/minecraft/mods/">客户端模组目录 (instances/26.3/minecraft/mods/)</option>
+              <option value="instances/26.3/minecraft/shaderpacks/">光影包目录 (instances/26.3/minecraft/shaderpacks/)</option>
+              <option value="instances/26.3/minecraft/config/">模组配置目录 (instances/26.3/minecraft/config/)</option>
+              <option value="instances/26.3/minecraft/">游戏实例根目录 (如 servers.dat)</option>
+            </select>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="field">
+              <label>同步覆盖策略</label>
+              <select id="updFilePolicy">
+                <option value="enforce" selected>强制保持一致 (enforce · 适合模组JAR与servers.dat)</option>
+                <option value="if_missing">仅缺失时补齐 (if_missing · 保留朋友个性化调参)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>选择本地文件 (.jar / .zip / .toml / .dat / .md)</label>
+              <input type="file" id="updFileInput" onchange="syncUpdRelPreview()">
+            </div>
+          </div>
+          <div class="field">
+            <label>最终写入朋友客户端的相对路径（可微调子路径）</label>
+            <input type="text" id="updFinalRelPath" placeholder="instances/26.3/minecraft/mods/xxx.jar">
+          </div>
+          <button class="btn" onclick="uploadClientHotFile()">⬆ 上传至待发布热更新池</button>
+
+          <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--border);">
+            <label style="font-size:12px;color:var(--muted);">🗑️ 让朋友客户端自动归档下线的旧模组文件名（防旧版冲突）</label>
+            <div style="display:flex;gap:8px;margin-top:4px;">
+              <input type="text" id="updRetireModInput" placeholder="例如: old-mod-1.0.jar">
+              <button class="btn btn-warn" style="white-space:nowrap;" onclick="addRetiredClientMod()">+ 加入下线归档表</button>
+            </div>
+            <div id="updRemovedModsList" class="row-actions" style="margin-top:8px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>📦 当前热更新分发池受管文件列表 (<span id="updStagedCnt">0</span> 项)</h3>
+          <div style="max-height:360px;overflow:auto;">
+            <table>
+              <thead><tr><th>客户端相对路径</th><th>大小</th><th>策略</th><th>操作</th></tr></thead>
+              <tbody id="updStagedTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="color:#c084fc;">⏳ 待办模组与稳定性隔离预备池（星系 / 拔刀剑 / 暮色森林等）</h3>
+          <div class="sub" style="margin-bottom:8px;">遵循<b>生产级长期稳定优先原则</b>：暂未发布 26.3 稳定版或需稳定性观察的模组在此统一跟踪，出稳定版后从上方上传并点发布，朋友一键脚本即可同步。</div>
+          <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+            <input type="text" id="watchModName" placeholder="待办模组名 (如 Stellaris 星系 26.3)" style="max-width:210px;">
+            <input type="text" id="watchModNote" placeholder="当前适配进度或稳定性备注..." style="flex:1;min-width:180px;">
+            <button class="btn btn-ghost" onclick="addWatchlistItem()">+ 记入待办池</button>
+          </div>
+          <div style="max-height:300px;overflow:auto;">
+            <table>
+              <thead><tr><th>待办模组 / 功能</th><th>当前版本状态与说明</th><th>操作</th></tr></thead>
+              <tbody id="updWatchlistTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: MODS MANAGEMENT -->
+    <section id="tab-mods" class="hidden">
+      <div class="card" style="margin-bottom:16px;">
+        <h3 style="color:var(--cold)">❄️ 模组管理（无损启用/停用切换 & 网页上传 .jar — 修改后点顶部“安全重启”生效）</h3>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <input type="file" id="modUploadFile" accept=".jar" style="max-width:300px;">
+          <button class="btn" onclick="uploadModJar()">⬆ 上传模组到当前版本</button>
+          <input type="text" id="modFilter" placeholder="搜索模组名 / ID / 文件名..." oninput="renderModsTables()" style="max-width:260px;">
+          <button class="btn btn-ghost" onclick="loadMods()">刷新列表</button>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>✅ 已启用模组 (<span id="modEnCnt">0</span>)</h3>
+          <div style="max-height:520px;overflow:auto;">
+            <table><thead><tr><th>模组名 / 文件</th><th>版本</th><th>大小</th><th>操作</th></tr></thead><tbody id="modsEnabledTbody"></tbody></table>
+          </div>
+        </div>
+        <div class="card">
+          <h3>⏸ 已停用隔离池 disabled_mods (<span id="modDisCnt">0</span>)</h3>
+          <div style="max-height:520px;overflow:auto;">
+            <table><thead><tr><th>模组名 / 文件</th><th>版本</th><th>大小</th><th>操作</th></tr></thead><tbody id="modsDisabledTbody"></tbody></table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: VERSION UPGRADE & ROLLBACK -->
+    <section id="tab-vers" class="hidden">
+      <div class="grid-2">
+        <div class="card">
+          <h3 style="color:var(--cold)">🚀 已部署版本列表（5 秒原子软链升级 / 一键回退）</h3>
+          <p class="sub">切换版本前系统会自动创建热备快照、广播提醒、安全保存存档并原子切换 <code>/home/mcserver/current</code> 后重启。</p>
+          <table><thead><tr><th>版本目录</th><th>模组数</th><th>状态</th><th>操作</th></tr></thead><tbody id="versTbody"></tbody></table>
+        </div>
+        <div class="card">
+          <h3 style="color:var(--cold)">➕ 准备新版本 / 克隆现有环境</h3>
+          <div class="field">
+            <label>新版本目录名（如 fabric_26.4 或 fabric_26.3_test）</label>
+            <input type="text" id="newVerName" placeholder="fabric_26.4">
+          </div>
+          <div class="field">
+            <label>从现有版本克隆配置与模组（可选）</label>
+            <select id="baseVerSel"><option value="">不克隆（创建空白目录）</option></select>
+          </div>
+          <div class="field">
+            <label>自动从 Fabric 官方拉取指定游戏版本核心（可选，留空沿用克隆核心）</label>
+            <div style="display:flex;gap:8px;">
+              <input type="text" id="newMcVer" placeholder="MC 版本 (如 26.4)">
+              <input type="text" id="newLoaderVer" value="0.20.1" placeholder="Loader 版本">
+            </div>
+          </div>
+          <button class="btn" onclick="createRelease()">创建新版本环境（不影响当前在线服务）</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: CONFIG EDITOR + BOTTOM CHINESE REFERENCE DOCS -->
+    <section id="tab-cfg" class="hidden">
+      <div class="card" style="margin-bottom:16px;">
+        <h3 style="color:var(--cold)">📝 配置文件安全在线编辑（保存前自动校验 JSON 并生成 .bak 备份）</h3>
+        <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+          <select id="cfgSelect" style="max-width:440px;" onchange="loadConfigContent()"></select>
+          <button class="btn btn-ghost" onclick="loadConfigList()">刷新文件列表</button>
+          <button class="btn btn-ok" onclick="saveConfigContent()">💾 保存配置文件</button>
+        </div>
+        <textarea id="cfgEditor" style="height:360px;font-family:Consolas,monospace;font-size:13px;line-height:1.45;"></textarea>
+      </div>
+
+      <div class="card">
+        <h3>
+          <span>📖 当前配置文件条目具体作用中文详解（点击参数名可在编辑器中定位）</span>
+          <input type="text" id="cfgDocFilter" placeholder="筛选配置项名称或功能..." oninput="renderConfigDocs()" style="max-width:260px;">
+        </h3>
+        <div style="max-height:420px;overflow:auto;">
+          <table>
+            <thead><tr><th style="width:260px;">配置项名称</th><th style="width:160px;">当前值</th><th>具体作用与调优建议</th></tr></thead>
+            <tbody id="cfgDocsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script>
+let CSRF_TOKEN = "";
+let logOffset = 0;
+let telemetryTimer = null;
+let consoleTimer = null;
+let cachedMods = { enabled: [], disabled: [] };
+let cachedCfgDocs = [];
+
+function showToast(msg, isErr=false) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.style.background = isErr ? "#dc2626" : "#0284c7";
+  el.classList.remove("hidden");
+  setTimeout(() => el.classList.add("hidden"), 3400);
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+async function api(path, opts={}) {
+  const headers = opts.headers || {};
+  if (CSRF_TOKEN) headers["X-CSRF-Token"] = CSRF_TOKEN;
+  if (opts.json !== undefined) {
+    headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(opts.json);
+  }
+  opts.headers = headers;
+  const timeoutMs = opts.timeoutMs || (path.includes("/upload") ? 600000 : 15000);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  opts.signal = ctrl.signal;
+  let r;
+  try {
+    r = await fetch(path, opts);
+  } catch (err) {
+    clearTimeout(timer);
+    if (err && err.name === "AbortError") {
+      throw new Error("请求超时：请检查本地代理 (Mihomo/Clash) 是否拦截了纯 IPv6 域名，或尝试通过 Tailscale 专线访问");
+    }
+    throw new Error("网络连接中断：" + (err.message || "无法连接后端"));
+  }
+  clearTimeout(timer);
+  if (r.status === 401 && path !== "/api/auth/me" && path !== "/api/auth/login") {
+    showLogin();
+    throw new Error("登录会话已过期，请重新登录");
+  }
+  const data = await r.json();
+  if (!r.ok || data.ok === false) throw new Error(data.error || data.output || ("HTTP " + r.status));
+  return data;
+}
+
+function updateTelemetryTimer() {
+  if (telemetryTimer) { clearInterval(telemetryTimer); telemetryTimer = null; }
+  const ms = parseInt(document.getElementById("pollIntervalSel").value, 10);
+  if (ms > 0) {
+    telemetryTimer = setInterval(refreshTelemetry, ms);
+  }
+}
+
+function showLogin() {
+  if (telemetryTimer) { clearInterval(telemetryTimer); telemetryTimer = null; }
+  if (consoleTimer) { clearInterval(consoleTimer); consoleTimer = null; }
+  document.getElementById("appView").classList.add("hidden");
+  document.getElementById("loginView").classList.remove("hidden");
+}
+
+function showApp() {
+  document.getElementById("loginView").classList.add("hidden");
+  document.getElementById("appView").classList.remove("hidden");
+  refreshTelemetry();
+  pollLogs();
+  updateTelemetryTimer();
+  if (!consoleTimer) {
+    consoleTimer = setInterval(() => {
+      if (!document.getElementById("tab-dash").classList.contains("hidden")) pollLogs();
+    }, 3000);
+  }
+}
+
+async function doLogin() {
+  const u = document.getElementById("loginUser").value;
+  const p = document.getElementById("loginPass").value;
+  document.getElementById("loginErr").textContent = "";
+  try {
+    const res = await api("/api/auth/login", { method: "POST", json: { username: u, password: p } });
+    CSRF_TOKEN = res.csrf;
+    document.getElementById("loginPass").value = "";
+    showApp();
+  } catch (e) {
+    document.getElementById("loginErr").textContent = e.message;
+  }
+}
+
+async function doLogout() {
+  try { await api("/api/auth/logout", { method: "POST", json: {} }); } catch (_) {}
+  CSRF_TOKEN = "";
+  showLogin();
+}
+
+let drawerOpen = false;
+let lastTelemetrySummary = { state: "unknown", online: 0, world: "-", release: "-" };
+let pendingSvcAction = null;
+
+function toggleDrawer(forceVal) {
+  drawerOpen = (typeof forceVal === "boolean") ? forceVal : !drawerOpen;
+  const dr = document.getElementById("leftDrawer");
+  const bd = document.getElementById("drawerBackdrop");
+  const btn = document.getElementById("drawerToggleBtn");
+  if (dr) dr.classList.toggle("open", drawerOpen);
+  if (bd) bd.classList.toggle("open", drawerOpen);
+  if (btn) btn.classList.toggle("open", drawerOpen);
+  document.body.classList.toggle("drawer-pinned", drawerOpen);
+}
+
+function switchTab(id, btn) {
+  document.querySelectorAll("main > section").forEach(s => s.classList.add("hidden"));
+  document.getElementById("tab-" + id).classList.remove("hidden");
+  document.querySelectorAll(".tab-btn, .drawer-nav-btn").forEach(b => {
+    b.classList.toggle("active", b.getAttribute("data-tab") === id);
+  });
+  if (window.innerWidth < 1180 && drawerOpen) {
+    toggleDrawer(false);
+  }
+  if (id === "worlds") { loadWorldsAndBackups(); loadMultiworldOverview(); }
+  if (id === "updater") loadUpdaterCenter();
+  if (id === "mods") loadMods();
+  if (id === "vers") loadVersions();
+  if (id === "cfg") loadConfigList();
+}
+
+async function refreshTelemetry(manual = false) {
+  try {
+    const { data } = await api("/api/telemetry" + (manual ? "?probe=1" : ""));
+    lastTelemetrySummary = {
+      state: data.service_state,
+      online: (data.players && data.players.online) || 0,
+      world: data.active_world || "-",
+      release: data.active_release || "-",
+    };
+    document.getElementById("hdrHost").textContent = data.hostname;
+    document.getElementById("hdrRelease").textContent = data.active_release;
+    document.getElementById("hdrWorld").textContent = data.active_world;
+
+    const isUp = (data.service_state === "active");
+    const stEl = document.getElementById("hdrState");
+    stEl.textContent = isUp ? "运行中" : ("已停止 (" + data.service_state + ")");
+    stEl.className = "badge " + (isUp ? "active" : "inactive");
+    document.getElementById("hdrPlayers").textContent = `${data.players.online} / ${data.players.max || 10}`;
+
+    const topDot = document.getElementById("topSvcDot");
+    if (topDot) topDot.className = "svc-dot " + (isUp ? "up" : "down");
+
+    const stripEl = document.getElementById("topRouteStrip");
+    if (stripEl && data.tunnels && Array.isArray(data.tunnels.routes)) {
+      stripEl.innerHTML = data.tunnels.routes.map(r => {
+        const up = !!r.up;
+        const msPart = (r.current_ms != null)
+          ? `<span class="r-ms">${r.current_ms}ms</span>` + (r.avg_ms != null ? `<span class="r-avg">/均${r.avg_ms}ms</span>` : "")
+          : `<span class="r-avg">${up ? "在线" : "离线"}</span>`;
+        return `<span class="route-pill ${up ? "up" : "down"}" title="${esc(r.name)} (${esc(r.addr)}) | 当前: ${r.current_ms != null ? r.current_ms + "ms" : "-"} | 平均: ${r.avg_ms != null ? r.avg_ms + "ms" : "-"} (采样 ${r.samples || 0} 次)">
+          <i class="r-dot ${up ? "up" : "down"}"></i>
+          <span>${esc(r.name)}</span>
+          ${msPart}
+        </span>`;
+      }).join("");
+    }
+
+    // CPU Temp Card
+    document.getElementById("statsSinceTxt").textContent = `最后更新: ${data.time.split(" ")[1] || data.time} · 统计起点: ${data.stats_since} (累计 ${data.samples} 次)`;
+    if (data.temp_summary) {
+      document.getElementById("primaryTempTxt").textContent = `${data.temp_summary.current} °C (均值 ${data.temp_summary.avg}°C / 峰值 ${data.temp_summary.peak}°C)`;
+    } else {
+      document.getElementById("primaryTempTxt").textContent = "未检测到温度传感器";
+    }
+    if (data.temperatures && data.temperatures.length) {
+      document.getElementById("tempTableBody").innerHTML = data.temperatures.map(t => {
+        const cls = t.current >= 82 ? "temp-hot" : (t.current >= 70 ? "temp-warn" : "");
+        const pCls = t.peak >= 82 ? "temp-hot" : (t.peak >= 70 ? "temp-warn" : "");
+        return `<tr>
+          <td>${esc(t.sensor)}</td>
+          <td class="${cls}">${t.current}°C</td>
+          <td>${t.avg}°C</td>
+          <td class="${pCls}">${t.peak}°C <span class="sub">(${esc(t.peak_time)})</span></td>
+        </tr>`;
+      }).join("");
+    }
+
+    // CPU Load Card
+    const c = data.cpu;
+    document.getElementById("cpuPctTxt").textContent = c.current_pct + "%";
+    document.getElementById("cpuBar").style.width = c.current_pct + "%";
+    document.getElementById("cpuCoresTxt").textContent = `${c.logical_cores} 逻辑线程` + (c.mhz ? ` · ${c.mhz} MHz` : "");
+    document.getElementById("cpuModelTxt").textContent = c.model;
+    document.getElementById("cpuAvgTxt").textContent = c.avg_pct + "%";
+    document.getElementById("cpuPeakTxt").textContent = `${c.peak_pct}% (${c.peak_time})`;
+    document.getElementById("cpuLoadTxt").textContent = data.load_avg.join(" / ");
+    document.getElementById("uptimeTxt").textContent = data.uptime_hours + " 小时";
+
+    // Memory & JVM Card
+    const m = data.memory;
+    const p = data.mc_process;
+    document.getElementById("memTxt").textContent = `${m.used_mb} / ${m.total_mb} MB (${m.pct}%)`;
+    document.getElementById("memBar").style.width = m.pct + "%";
+    document.getElementById("mcPidTxt").textContent = p.pid ? `MC 进程 PID: ${p.pid}` : "MC 进程未运行";
+    document.getElementById("memAvailCacheTxt").textContent = `可用 ${m.avail_mb} MB / 缓存 ${m.cached_mb} MB`;
+    document.getElementById("memAvgPeakTxt").textContent = `均 ${m.avg_pct}% / 峰 ${m.peak_mb} MB (${m.peak_pct}%)`;
+    document.getElementById("jvmRssTxt").textContent = `当前 ${p.rss_mb} MB / 峰值 ${p.peak_rss_mb} MB`;
+    document.getElementById("swapThreadsTxt").textContent = `Swap ${m.swap_used_mb}/${m.swap_total_mb} MB · ${p.threads} 线程`;
+
+    // Disk & Network Card
+    document.getElementById("rconBadge").textContent = data.players.rcon_up ? "🟢 RCON 同步就绪" : "🟡 RCON 待连接";
+    document.getElementById("diskList").innerHTML = data.disks.map(d =>
+      `<div style="margin-bottom:5px;"><b>${esc(d.label)}</b>: 已用 ${d.used_gb} GB / 剩余 ${d.free_gb} GB (${d.pct}%)<div class="bar" style="height:5px;margin:2px 0;"><i style="width:${d.pct}%"></i></div></div>`
+    ).join("");
+    document.getElementById("netRateTxt").textContent = `↓ ${data.network.rx_kbps} / ↑ ${data.network.tx_kbps} KB/s`;
+    document.getElementById("netTotalTxt").textContent = `收 ${data.network.rx_total_mb} / 发 ${data.network.tx_total_mb} MB`;
+    document.getElementById("onlineNamesTxt").textContent = data.players.names.length ? ("在线玩家名单: " + data.players.names.join(", ")) : "当前暂无玩家在线";
+    if (data.log_storage) {
+      const ls = data.log_storage;
+      document.getElementById("logStorageTxt").textContent = `📁 日志路径: ${ls.path} (${ls.on_hdd ? "320G机械盘" : "本地回退"} · ${ls.retention_days}天自动清理 · ${ls.size_mb} MB)`;
+    }
+    if (manual) showToast("硬件温度、多线延迟与服务状态已刷新 (" + (data.time.split(" ")[1] || data.time) + ")");
+  } catch (e) {
+    if (manual) showToast("刷新失败: " + e.message, true);
+  }
+}
+
+async function resetTelemetryStats() {
+  try {
+    await api("/api/telemetry/reset", { method: "POST", json: {} });
+    showToast("已重置温度与硬件均值/峰值统计");
+    refreshTelemetry();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function pollLogs() {
+  try {
+    const res = await api("/api/console/logs?offset=" + logOffset);
+    if (res.text) {
+      const box = document.getElementById("consoleBox");
+      const frag = document.createDocumentFragment();
+      res.text.split("\n").forEach(line => {
+        if (!line) return;
+        const div = document.createElement("div");
+        if (line.includes("ERROR") || line.includes("Exception")) div.className = "log-err";
+        else if (line.includes("WARN")) div.className = "log-warn";
+        div.textContent = line;
+        frag.appendChild(div);
+      });
+      box.appendChild(frag);
+      while (box.childNodes.length > 900) box.removeChild(box.firstChild);
+      if (document.getElementById("autoScrollChk").checked) box.scrollTop = box.scrollHeight;
+    }
+    logOffset = res.next_offset;
+  } catch (e) {
+    if (manual) showToast("刷新失败: " + e.message, true);
+  }
+}
+
+function clearConsoleView() { document.getElementById("consoleBox").innerHTML = ""; }
+
+async function sendConsoleCmd() {
+  const inp = document.getElementById("cmdInput");
+  const cmd = inp.value.trim();
+  if (!cmd) return;
+  inp.value = "";
+  try {
+    const res = await api("/api/console/command", { method: "POST", json: { command: cmd } });
+    document.getElementById("cmdReply").textContent = `[${res.via.toUpperCase()}] > ${cmd}\n${res.output}`;
+    setTimeout(pollLogs, 500);
+  } catch (e) {
+    document.getElementById("cmdReply").textContent = "错误: " + e.message;
+  }
+}
+
+function requestSvcConfirm(act) {
+  pendingSvcAction = act;
+  const meta = {
+    start: {
+      title: "▶ 确认启动 Minecraft 服务端？",
+      desc: `即将拉起核心【${lastTelemetrySummary.release}】并加载地图【${lastTelemetrySummary.world}】。\n启动后将自动唤醒公网 IPv6 与穿透专线映射。`,
+      btnTxt: "确认启动服",
+      btnCls: "btn btn-ok",
+    },
+    restart: {
+      title: "↻ 确认安全保存并重启服务端？",
+      desc: `当前在线玩家：${lastTelemetrySummary.online} 人（当前地图：${lastTelemetrySummary.world}）。\n系统将先向服内发送维护通知、执行 save-all flush 落盘保存后再重启进程。`,
+      btnTxt: "确认安全重启",
+      btnCls: "btn btn-warn",
+    },
+    stop: {
+      title: "■ 确认安全落盘并关闭服务端？",
+      desc: `当前在线玩家：${lastTelemetrySummary.online} 人（当前地图：${lastTelemetrySummary.world}）。\n系统将先执行 save-all flush 完整保存世界数据，随后停止 Minecraft 服务（Web 运维面板仍继续保持在线）。`,
+      btnTxt: "确认安全停服",
+      btnCls: "btn btn-err",
+    },
+  }[act];
+  if (!meta) return;
+  document.getElementById("confirmTitle").textContent = meta.title;
+  document.getElementById("confirmDesc").textContent = meta.desc;
+  const okBtn = document.getElementById("confirmOkBtn");
+  okBtn.textContent = meta.btnTxt;
+  okBtn.className = meta.btnCls;
+  document.getElementById("confirmModal").classList.remove("hidden");
+}
+
+function closeConfirmModal() {
+  pendingSvcAction = null;
+  document.getElementById("confirmModal").classList.add("hidden");
+}
+
+async function executeConfirmedSvcAction() {
+  const act = pendingSvcAction;
+  closeConfirmModal();
+  if (act) await svcAction(act);
+}
+
+async function svcAction(act) {
+  const names = { start: "启动", stop: "安全落盘并关闭", restart: "安全保存并重启" };
+  if (window.innerWidth < 1180 && drawerOpen) toggleDrawer(false);
+  showToast(`正在执行${names[act]}...`);
+  try {
+    const res = await api("/api/service", { method: "POST", json: { action: act }, timeoutMs: 30000 });
+    if (res.crash_hint) {
+      showToast(`服务未能保持运行: ${res.crash_hint}`, true);
+    } else {
+      showToast(`${names[act]}指令已下发 (当前状态: ${res.state})`);
+    }
+    refreshTelemetry(true);
+    setTimeout(pollLogs, 1200);
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function runHot(op, customArg="") {
+  const player = document.getElementById("hotPlayer").value.trim();
+  const arg = customArg || document.getElementById("hotReason").value.trim();
+  document.getElementById("hotOut").textContent = `正在执行热操作 [${op}] ...`;
+  try {
+    const res = await api("/api/hot", { method: "POST", json: { op, player, arg } });
+    document.getElementById("hotOut").textContent = res.output || JSON.stringify(res, null, 2);
+    showToast("热操作执行完成");
+  } catch (e) {
+    document.getElementById("hotOut").textContent = "失败: " + e.message;
+    showToast(e.message, true);
+  }
+}
+
+/* -------- Seed Generator, Indented World Family History Tree, Upload & 7-Day HDD Recycle -------- */
+let expandedFamilies = {};
+let cachedSeedPresets = [];
+
+async function loadWorldsAndBackups() {
+  const [{ data: wData }, { data: bData }] = await Promise.all([api("/api/worlds"), api("/api/backups")]);
+  renderWorldsData(wData);
+  renderBackupsData(bData);
+}
+
+function populateSeedPresets(presets) {
+  if (!presets || !presets.length) return;
+  cachedSeedPresets = presets;
+  const sel = document.getElementById("seedPresetSel");
+  if (!sel || sel.options.length > 1) return;
+  presets.forEach((p, idx) => {
+    const opt = document.createElement("option");
+    opt.value = String(idx);
+    opt.textContent = p.title;
+    sel.appendChild(opt);
+  });
+}
+
+function applySeedPreset() {
+  const sel = document.getElementById("seedPresetSel");
+  const descBox = document.getElementById("seedPresetDesc");
+  if (!sel || sel.value === "") {
+    descBox.classList.add("hidden");
+    return;
+  }
+  const p = cachedSeedPresets[parseInt(sel.value, 10)];
+  if (!p) return;
+  document.getElementById("newWorldSeed").value = p.seed;
+  const famInp = document.getElementById("newWorldFamily");
+  if (!famInp.value.trim() || cachedSeedPresets.some(x => x.suggested_name === famInp.value.trim())) {
+    famInp.value = p.suggested_name;
+  }
+  descBox.textContent = `【${p.tag}】${p.desc}`;
+  descBox.classList.remove("hidden");
+}
+
+async function createSeededWorld() {
+  const name = document.getElementById("newWorldFamily").value.trim();
+  const seed = document.getElementById("newWorldSeed").value.trim();
+  const gamemode = document.getElementById("newWorldGm").value;
+  const difficulty = document.getElementById("newWorldDiff").value;
+  const activate = document.getElementById("newWorldActivateChk").checked;
+  const st = document.getElementById("seedCreateStatus");
+  const btn = document.getElementById("btnCreateSeedWorld");
+
+  if (!name) return showToast("请先输入新地图的归属名称（例如：山水工业服）", true);
+  if (activate && !confirm(`确认按种子【${seed || "随机种子"}】创建地图【${name}】并立即切换重启开服吗？\n系统会自动先为当前旧地图创建保护快照，绝不丢失原有进度！`)) return;
+
+  btn.disabled = true;
+  st.textContent = `正在创建种子地图【${name}】${activate ? "并重启服务端按 Terralith 地形生成出生点，请稍候..." : "..."}`;
+  try {
+    const res = await api("/api/worlds/create_seed", {
+      method: "POST",
+      timeoutMs: 60000,
+      json: { name, seed, gamemode, difficulty, activate }
+    });
+    const r = res.result;
+    expandedFamilies[r.family] = true;
+    st.textContent = `✅ 创建成功：地图【${r.world_name}】(归属: ${r.family}, 种子: ${r.seed || "随机"})${r.activated ? " 已设为当前运行地图并启动生成！" : " 已入库待命。"}`;
+    loadWorldsAndBackups();
+    refreshTelemetry();
+    showToast(`种子地图 ${r.world_name} 创建完成`);
+  } catch (e) {
+    st.textContent = "创建失败: " + e.message;
+    showToast(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function toggleFamilyHistory(fam) {
+  expandedFamilies[fam] = !expandedFamilies[fam];
+  document.querySelectorAll(`.hist-of-${CSS.escape(fam)}`).forEach(tr => {
+    tr.classList.toggle("hidden", !expandedFamilies[fam]);
+  });
+  const arr = document.getElementById(`arrow-${fam}`);
+  if (arr) arr.textContent = expandedFamilies[fam] ? "▼" : "▶";
+}
+
+async function saveFamilySnapshot(dirName, famName, ev) {
+  if (ev) ev.stopPropagation();
+  showToast(`正在为地图【${famName}】保存新历史版本...`);
+  try {
+    const res = await api("/api/worlds/save_version", { method: "POST", timeoutMs: 45000, json: { name: dirName } });
+    expandedFamilies[famName] = true;
+    loadWorldsAndBackups();
+    showToast(`已保存历史版本: ${res.result.saved} (${res.result.size_mb} MB)`);
+  } catch (e) { showToast(e.message, true); }
+}
+
+function renderWorldsData(wData) {
+  populateSeedPresets(wData.seed_presets || []);
+  document.getElementById("recyclePathTxt").textContent = wData.recycle_path;
+  const mb = document.getElementById("hddMountBadge");
+  mb.textContent = wData.hdd_mounted ? "🟢 320GB 机械盘已挂载就绪" : "🟡 机械盘未挂载 (暂存本地回退目录)";
+  mb.className = "badge " + (wData.hdd_mounted ? "active" : "warn");
+
+  const families = wData.families || [];
+  let htmlRows = "";
+
+  families.forEach(f => {
+    const w = f.latest;
+    const isExp = !!expandedFamilies[f.family];
+    const hCnt = f.history_count || 0;
+    const seedHtml = w.seed ? `<span class="seed-tag" title="地图生成种子">种子: ${esc(w.seed)}</span>` : "";
+    const dirHint = w.name !== f.family ? `<span class="sub">(${esc(w.name)})</span>` : "";
+
+    htmlRows += `
+    <tr class="fam-row" onclick="toggleFamilyHistory('${esc(f.family)}')">
+      <td onclick="event.stopPropagation()">
+        <input type="checkbox" class="world-del-chk" value="${esc(w.name)}" ${w.can_delete ? "" : "disabled"} title="${esc(w.lock_reason || '勾选后可移入机械盘7天回收站')}">
+      </td>
+      <td>
+        <div class="fam-title">
+          <span class="fam-arrow" id="arrow-${esc(f.family)}">${hCnt > 0 ? (isExp ? "▼" : "▶") : "•"}</span>
+          <b>📁 ${esc(f.family)}</b>
+          <span class="badge" style="font-size:11px;padding:1px 7px;">最近版本 · ${esc(w.version_label || '当前')}</span>
+          ${seedHtml}
+          ${dirHint}
+        </div>
+        ${w.note ? `<div class="sub" style="padding-left:24px;">${esc(w.note)}</div>` : ""}
+      </td>
+      <td class="sub">${esc(w.mtime)}</td>
+      <td><b>${w.size_mb} MB</b></td>
+      <td>${w.active ? '<span class="badge active">🔒 当前开启承载中</span>' : '<span class="badge">待命可切换/可删</span>'}</td>
+      <td class="row-actions" onclick="event.stopPropagation()">
+        <button class="btn btn-ghost" style="padding:4px 8px;font-size:12px;" onclick="toggleFamilyHistory('${esc(f.family)}')">历史版本 (${hCnt})</button>
+        <button class="btn btn-ghost" style="padding:4px 8px;font-size:12px;" onclick="saveFamilySnapshot('${esc(w.name)}','${esc(f.family)}',event)">📸 存新版本</button>
+        ${w.active ? '' : `<button class="btn" style="padding:4px 9px;font-size:12px;" onclick="switchActiveWorld('${esc(w.name)}')">启用此图</button>`}
+      </td>
+    </tr>`;
+
+    if (hCnt === 0) {
+      htmlRows += `
+      <tr class="hist-row hist-of-${esc(f.family)} ${isExp ? '' : 'hidden'}">
+        <td></td>
+        <td colspan="5" class="hist-indent sub"><span class="tree-branch">└─</span>暂无已保存的历史版本（点击上方「📸 存新版本」或在线热备份后将自动在此处缩进归档）</td>
+      </tr>`;
+    } else {
+      f.history.forEach((h, idx) => {
+        const branchSym = (idx === f.history.length - 1) ? "└─" : "├─";
+        if (h.kind === "world_dir") {
+          const hSeed = h.seed ? `<span class="seed-tag">种子: ${esc(h.seed)}</span>` : "";
+          htmlRows += `
+          <tr class="hist-row hist-of-${esc(f.family)} ${isExp ? '' : 'hidden'}">
+            <td>
+              <input type="checkbox" class="world-del-chk" value="${esc(h.name)}" ${h.can_delete ? "" : "disabled"}>
+            </td>
+            <td class="hist-indent">
+              <span class="tree-branch">${branchSym}</span>
+              <b>🗂️ 历史地图分支: ${esc(h.name)}</b> ${hSeed}
+              ${h.note ? `<span class="sub"> · ${esc(h.note)}</span>` : ""}
+            </td>
+            <td class="sub">${esc(h.mtime)}</td>
+            <td>${h.size_mb} MB</td>
+            <td><span class="badge">${esc(h.tier_cn)}</span></td>
+            <td class="row-actions">
+              <button class="btn" style="padding:3px 8px;font-size:12px;" onclick="switchActiveWorld('${esc(h.name)}')">⚡ 切换至此版本</button>
+            </td>
+          </tr>`;
+        } else {
+          const badgeCls = h.tier === "cold" ? "warn" : "";
+          htmlRows += `
+          <tr class="hist-row hist-of-${esc(f.family)} ${isExp ? '' : 'hidden'}">
+            <td></td>
+            <td class="hist-indent">
+              <span class="tree-branch">${branchSym}</span>
+              <span>🕒 历史归档快照: <code>${esc(h.filename)}</code></span>
+            </td>
+            <td class="sub">${esc(h.mtime)}</td>
+            <td>${h.size_mb} MB</td>
+            <td><span class="badge ${badgeCls}">${esc(h.tier_cn)}</span></td>
+            <td class="row-actions">
+              ${h.tier === "hot" ? `<button class="btn btn-ghost" style="padding:3px 7px;font-size:12px;" onclick="promoteCold('${esc(h.filename)}')">❄ 冷备</button>` : ""}
+              <a class="btn btn-ghost" style="padding:3px 7px;font-size:12px;text-decoration:none;" href="/api/backups/download?tier=${encodeURIComponent(h.tier)}&filename=${encodeURIComponent(h.filename)}">下载</a>
+              <button class="btn btn-warn" style="padding:3px 8px;font-size:12px;" onclick="restoreBak('${esc(h.tier)}','${esc(h.filename)}')">↩ 回档至此版本</button>
+            </td>
+          </tr>`;
+        }
+      });
+    }
+  });
+
+  document.getElementById("worldsTbody").innerHTML = htmlRows || `<tr><td colspan="6" class="sub">暂无地图</td></tr>`;
+
+  document.getElementById("recycleTbody").innerHTML = wData.recycled.map(r => `
+    <tr>
+      <td><b>${esc(r.original_name)}</b><div class="sub">${esc(r.recycle_id)}</div></td>
+      <td class="sub">${esc(r.deleted_time)}</td>
+      <td>剩余 <b>${r.remaining_days} 天</b> 后自动彻底清除</td>
+      <td>${r.size_mb} MB</td>
+      <td><button class="btn btn-ok" style="padding:4px 9px;font-size:12px;" onclick="restoreRecycledWorld('${esc(r.recycle_id)}')">↩ 恢复回地图库</button></td>
+    </tr>`).join("") || `<tr><td colspan="5" class="sub">机械盘回收站为空</td></tr>`;
+}
+
+async function uploadLocalWorld() {
+  const fi = document.getElementById("uploadWorldFile");
+  if (!fi.files.length) return showToast("请先选择本地地图压缩包 (.zip 或 .tar.gz)", true);
+  const file = fi.files[0];
+  const customName = document.getElementById("uploadWorldName").value.trim() || file.name.replace(/\.(zip|tar\.gz|tgz)$/i, "");
+  const st = document.getElementById("worldUploadStatus");
+  const btn = document.getElementById("btnUploadWorld");
+  btn.disabled = true;
+  st.textContent = `正在上传 ${file.name} (${(file.size/1048576).toFixed(1)} MB) 并校验 level.dat，请勿关闭页面...`;
+  try {
+    const res = await api(`/api/worlds/upload?filename=${encodeURIComponent(file.name)}&name=${encodeURIComponent(customName)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file
+    });
+    fi.value = "";
+    document.getElementById("uploadWorldName").value = "";
+    st.textContent = `✅ 导入成功：地图【${res.result.world_name}】(${res.result.size_mb} MB) 已入库，可点击右侧“设为当前运行地图”启用！`;
+    renderWorldsData(res.data);
+    showToast("本地地图上传导入成功");
+  } catch (e) {
+    st.textContent = "上传失败: " + e.message;
+    showToast(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function switchActiveWorld(name) {
+  if (!confirm(`确认将服务器切换到地图【${name}】吗？\n若服务器正在运行，将自动保存原地图、停服切换软链并重新开服。`)) return;
+  showToast(`正在切换地图至 ${name} ...`);
+  try {
+    const res = await api("/api/worlds/activate", { method: "POST", json: { name } });
+    renderWorldsData(res.data);
+    refreshTelemetry();
+    showToast(`已切换当前地图为: ${res.result.active_world}`);
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function deleteSelectedWorlds() {
+  const chks = Array.from(document.querySelectorAll(".world-del-chk:checked")).map(c => c.value);
+  if (!chks.length) return showToast("请先在地图列表中勾选要删除的非运行中地图", true);
+  if (!confirm(`确认将已勾选的 ${chks.length} 个地图（${chks.join(", ")}）移入 320GB 机械盘回收站吗？\n将在 7 天后自动彻底清除，7 天内可随时一键恢复。`)) return;
+  try {
+    const res = await api("/api/worlds/delete", { method: "POST", json: { names: chks } });
+    renderWorldsData(res.data);
+    showToast(`已移入机械盘 7 天回收站: ${res.result.moved.join(", ")}`);
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function restoreRecycledWorld(recycle_id) {
+  try {
+    const res = await api("/api/worlds/restore_recycle", { method: "POST", json: { recycle_id } });
+    renderWorldsData(res.data);
+    showToast(`已从机械盘回收站恢复地图: ${res.result.restored_world}`);
+  } catch (e) { showToast(e.message, true); }
+}
+
+function renderBackupsData(data) {
+  document.getElementById("hotBakTbody").innerHTML = data.hot.map(b => `
+    <tr>
+      <td><b>${esc(b.filename)}</b></td>
+      <td class="sub">${esc(b.mtime)}</td>
+      <td>${b.size_mb} MB</td>
+      <td class="row-actions">
+        <button class="btn btn-ghost" style="padding:4px 8px;font-size:12px;" onclick="promoteCold('${esc(b.filename)}')">❄ 归档冷备</button>
+        <a class="btn btn-ghost" style="padding:4px 8px;font-size:12px;text-decoration:none;" href="/api/backups/download?tier=hot&filename=${encodeURIComponent(b.filename)}">下载</a>
+        <button class="btn btn-warn" style="padding:4px 8px;font-size:12px;" onclick="restoreBak('hot','${esc(b.filename)}')">回档还原</button>
+      </td>
+    </tr>`).join("") || `<tr><td colspan="4" class="sub">暂无热备份</td></tr>`;
+
+  document.getElementById("coldBakTbody").innerHTML = data.cold.map(b => `
+    <tr>
+      <td><b>${esc(b.filename)}</b></td>
+      <td class="sub">${esc(b.mtime)}</td>
+      <td>${b.size_mb} MB</td>
+      <td class="row-actions">
+        <a class="btn btn-ghost" style="padding:4px 8px;font-size:12px;text-decoration:none;" href="/api/backups/download?tier=cold&filename=${encodeURIComponent(b.filename)}">下载</a>
+        <button class="btn btn-warn" style="padding:4px 8px;font-size:12px;" onclick="restoreBak('cold','${esc(b.filename)}')">回档还原</button>
+      </td>
+    </tr>`).join("") || `<tr><td colspan="4" class="sub">暂无冷备份</td></tr>`;
+}
+
+async function createBackupFromTab() {
+  showToast("正在执行不断线在线热备份...");
+  try {
+    await api("/api/hot", { method: "POST", json: { op: "hot_backup" } });
+    showToast("热备份创建完成");
+    loadWorldsAndBackups();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function promoteCold(filename) {
+  try {
+    const { result } = await api("/api/backups/cold", { method: "POST", json: { filename } });
+    loadWorldsAndBackups();
+    showToast(`已归档至冷备: ${result.cold_file}${result.copied_to_hdd ? " (已双写同步机械盘)" : ""}`);
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function restoreBak(tier, filename) {
+  if (!confirm(`⚠️ 确认将当前地图还原为备份【${filename}】吗？\n系统会自动先将当前地图保护为 pre_restore 快照，再停服替换并重启。`)) return;
+  showToast("正在安全回档并重启服务器...");
+  try {
+    const { result } = await api("/api/backups/restore", { method: "POST", json: { tier, filename } });
+    showToast(`回档成功！原地图已保护为 ${result.safety_snapshot}`);
+    loadWorldsAndBackups();
+  } catch (e) { showToast(e.message, true); }
+}
+
+/* -------- Mods, Versions & Config Editor with Dynamic Chinese Reference -------- */
+async function loadMods() {
+  const { data } = await api("/api/mods");
+  cachedMods = data;
+  renderModsTables();
+}
+
+function renderModsTables() {
+  const q = (document.getElementById("modFilter").value || "").toLowerCase();
+  const match = m => !q || m.filename.toLowerCase().includes(q) || m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q);
+  const en = cachedMods.enabled.filter(match);
+  const dis = cachedMods.disabled.filter(match);
+  document.getElementById("modEnCnt").textContent = en.length;
+  document.getElementById("modDisCnt").textContent = dis.length;
+
+  document.getElementById("modsEnabledTbody").innerHTML = en.map(m => `
+    <tr>
+      <td><b>${esc(m.name)}</b><div class="sub">${esc(m.filename)}</div></td>
+      <td>${esc(m.version)}</td>
+      <td>${m.size_kb} KB</td>
+      <td><button class="btn btn-warn" style="padding:4px 9px;font-size:12px;" onclick="toggleMod('${esc(m.filename)}', false)">停用</button></td>
+    </tr>`).join("");
+
+  document.getElementById("modsDisabledTbody").innerHTML = dis.map(m => `
+    <tr>
+      <td><b>${esc(m.name)}</b><div class="sub">${esc(m.filename)}</div></td>
+      <td>${esc(m.version)}</td>
+      <td>${m.size_kb} KB</td>
+      <td><button class="btn btn-ok" style="padding:4px 9px;font-size:12px;" onclick="toggleMod('${esc(m.filename)}', true)">启用</button></td>
+    </tr>`).join("");
+}
+
+async function toggleMod(filename, enable) {
+  try {
+    const { data } = await api("/api/mods/toggle", { method: "POST", json: { filename, enable } });
+    cachedMods = data;
+    renderModsTables();
+    showToast(`${enable ? "已启用" : "已停用隔离"}: ${filename}（重启服后生效）`);
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function uploadModJar() {
+  const fi = document.getElementById("modUploadFile");
+  if (!fi.files.length) return showToast("请先选择 .jar 文件", true);
+  const file = fi.files[0];
+  showToast("正在上传 " + file.name + " ...");
+  try {
+    await api("/api/mods/upload?filename=" + encodeURIComponent(file.name), {
+      method: "POST",
+      headers: { "Content-Type": "application/java-archive" },
+      body: file
+    });
+    fi.value = "";
+    showToast("模组上传成功（重启服后生效）");
+    loadMods();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function loadVersions() {
+  const { releases } = await api("/api/versions");
+  const sel = document.getElementById("baseVerSel");
+  sel.innerHTML = `<option value="">不克隆（创建空白目录）</option>` +
+    releases.map(r => `<option value="${esc(r.name)}" ${r.active ? "selected" : ""}>克隆自: ${esc(r.name)} (${r.mods_count} 模组)</option>`).join("");
+
+  document.getElementById("versTbody").innerHTML = releases.map(r => `
+    <tr>
+      <td><b>${esc(r.name)}</b><div class="sub">更新于 ${esc(r.mtime)}</div></td>
+      <td>${r.mods_count} 个</td>
+      <td>${r.active ? '<span class="badge active">当前运行版本</span>' : (r.has_launcher ? '<span class="badge">就绪可切换</span>' : '<span class="badge inactive">缺启动核心</span>')}</td>
+      <td>${r.active ? '-' : `<button class="btn" style="padding:5px 10px;font-size:12px;" onclick="switchVersion('${esc(r.name)}')">⇄ 切换至此版本</button>`}</td>
+    </tr>`).join("");
+}
+
+async function createRelease() {
+  const name = document.getElementById("newVerName").value.trim();
+  const base_release = document.getElementById("baseVerSel").value;
+  const mc_version = document.getElementById("newMcVer").value.trim();
+  const loader_version = document.getElementById("newLoaderVer").value.trim();
+  if (!name) return showToast("请填写新版本目录名称", true);
+  showToast("正在构建版本环境...");
+  try {
+    await api("/api/versions/create", { method: "POST", json: { name, base_release, mc_version, loader_version } });
+    showToast("新版本环境已就绪: " + name);
+    loadVersions();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function switchVersion(name) {
+  if (!confirm(`确认将服务器切换至版本【${name}】吗？\n系统将自动执行：热备份当前地图 -> 停服 -> 切换软链 -> 启动新版本。`)) return;
+  showToast("正在执行安全备份与版本切换...");
+  try {
+    const { result } = await api("/api/versions/switch", { method: "POST", json: { name } });
+    showToast(`已切换至 ${result.switched_to} (保护快照: ${result.pre_switch_backup})`);
+    loadVersions();
+    refreshTelemetry();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function loadConfigList() {
+  const { files } = await api("/api/configs");
+  const sel = document.getElementById("cfgSelect");
+  sel.innerHTML = files.map(f => `<option value="${esc(f.key)}">${esc(f.key)} (${f.size_kb} KB)</option>`).join("");
+  if (files.length) loadConfigContent();
+}
+
+async function loadConfigContent() {
+  const key = document.getElementById("cfgSelect").value;
+  if (!key) return;
+  const res = await api("/api/configs?key=" + encodeURIComponent(key));
+  document.getElementById("cfgEditor").value = res.content;
+  cachedCfgDocs = res.descriptions || [];
+  renderConfigDocs();
+}
+
+function renderConfigDocs() {
+  const q = (document.getElementById("cfgDocFilter").value || "").toLowerCase();
+  const list = cachedCfgDocs.filter(d => !q || d.entry.toLowerCase().includes(q) || d.desc.toLowerCase().includes(q));
+  document.getElementById("cfgDocsTbody").innerHTML = list.map(d => `
+    <tr>
+      <td><a href="javascript:void(0)" style="color:var(--accent);text-decoration:none;font-family:Consolas,monospace;font-weight:700;" onclick="jumpToCfgKey('${esc(d.entry.split(' ')[0])}')">${esc(d.entry)}</a></td>
+      <td style="font-family:Consolas,monospace;color:#cbd5e1;">${esc(d.current)}</td>
+      <td class="sub" style="color:#e2e8f0;">${esc(d.desc)}</td>
+    </tr>`).join("") || `<tr><td colspan="3" class="sub">当前文件无匹配的配置条目说明</td></tr>`;
+}
+
+function jumpToCfgKey(k) {
+  const ta = document.getElementById("cfgEditor");
+  const idx = ta.value.indexOf(k);
+  if (idx >= 0) {
+    ta.focus();
+    ta.setSelectionRange(idx, idx + k.length);
+  }
+}
+
+async function saveConfigContent() {
+  const key = document.getElementById("cfgSelect").value;
+  const content = document.getElementById("cfgEditor").value;
+  try {
+    const res = await api("/api/configs", { method: "POST", json: { key, content } });
+    cachedCfgDocs = res.descriptions || cachedCfgDocs;
+    renderConfigDocs();
+    showToast(`已保存 ${res.saved}（旧版已备份为 ${res.backup}）`);
+  } catch (e) { showToast("保存失败: " + e.message, true); }
+}
+
+/* -------- 2026.12.21 Module B: Multiworld, 3 Portal Scenarios, Twin-Server Cluster & 4-Tier Permissions -------- */
+async function loadMultiworldOverview() {
+  try {
+    const { data } = await api("/api/multiworld/overview");
+    renderMultiworldOverview(data);
+  } catch (e) {
+    showToast("加载多世界与双子服信息失败: " + e.message, true);
+  }
+}
+
+function renderMultiworldOverview(data) {
+  const cl = data.cluster || {};
+  const vel = cl.velocity || {};
+  const crs = cl.crossplay || {};
+  const ind = cl.industrial || {};
+  const bBadge = st => `<span class="badge ${st === 'active' ? 'active' : 'inactive'}">${st === 'active' ? '运行中' : ('未启动:' + esc(st))}</span>`;
+  const bedEps = (vel.bedrock_endpoints || []).map(e => `<code>${esc(e.name)}: ${esc(e.addr)} 端口 ${e.port}</code>`).join(" · ");
+
+  document.getElementById("clusterStatusBox").innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin-bottom:8px;">
+      <div class="kv-item"><span>🌐 Velocity 跨端总网关 (TCP :${vel.java_tcp_port || 25565} / UDP :${vel.bedrock_udp_port || 19132})</span><b>${bBadge(vel.state)}</b></div>
+      <div class="kv-item"><span>📱💻 手机电脑同图互通共生服 (:${crs.port || 25566})</span><b>${bBadge(crs.state)} · 在线 ${crs.online || 0} 人</b></div>
+      <div class="kv-item"><span>⚙️ 重工业核电模组主服 (:${ind.port || 25567})</span><b>${bBadge(ind.state)} · 在线 ${ind.online || 0} 人</b></div>
+    </div>
+    <div>📱 <b>手机基岩版三通道直连地址</b>：${bedEps} &nbsp;|&nbsp; 💻 <b>电脑切服指令</b>：<code>/hub</code> (去互通服找手机朋友) / <code>/ind</code> (回工业主服)</div>
+  `;
+
+  document.getElementById("mwSubworldsTbody").innerHTML = (data.subworlds || []).map(w => `
+    <tr>
+      <td><b>${esc(w.world_id)}</b><div class="sub">${esc(w.created_at || '')}</div></td>
+      <td><span class="badge">${w.server === 'crossplay' ? '互通服' : '工业服'} · ${esc(w.generator)}</span></td>
+      <td class="sub">${esc(w.desc || '-')}</td>
+      <td>
+        <button class="btn btn-ghost" style="padding:3px 8px;font-size:11.5px;" onclick="promptTpSubworld('${esc(w.world_id)}','${esc(w.server || 'industrial')}')">传送玩家</button>
+      </td>
+    </tr>`).join("") || `<tr><td colspan="4" class="sub">当前尚未额外挂载副世界，可在上方一键创建平坦地皮界或资源矿界</td></tr>`;
+
+  document.getElementById("portalRulesTbody").innerHTML = (data.portal_rules || []).map(p => `
+    <tr>
+      <td><b>${esc(p.name)}</b><div class="sub">${esc(p.scenario)}</div></td>
+      <td class="sub">${esc(p.frame_block)}<br>${esc(p.rune_item || '')}</td>
+      <td><code>${esc(p.target)}</code></td>
+      <td><button class="btn btn-err" style="padding:3px 7px;font-size:11px;" onclick="runMwAction({op:'delete_portal_rule', id:'${esc(p.id)}'}, '已移除该传送门记录')">移除</button></td>
+    </tr>`).join("") || `<tr><td colspan="4" class="sub">暂无登记的自定义传送门</td></tr>`;
+
+  const roles = data.assigned_roles || [];
+  document.getElementById("assignedRolesBox").innerHTML = roles.length
+    ? ("最近授权记录：" + roles.slice(0, 8).map(r => `<code>${esc(r.player)} → ${esc(r.tier)}</code>`).join(" · "))
+    : "提示：所有新进服的电脑与手机玩家默认自动享有 Lv.0 普通玩家权限（3个家 + /tpa + /spawn + /back + 金锄头圈地 + 箱子商店）。";
+}
+
+async function runMwAction(payload, okMsg) {
+  try {
+    const res = await api("/api/multiworld/action", { method: "POST", timeoutMs: 35000, json: payload });
+    renderMultiworldOverview(res.data);
+    if (okMsg) showToast(okMsg);
+  } catch (e) { showToast(e.message, true); }
+}
+
+function clusterSvcConfirm(target, action, titleTxt) {
+  if (!confirm(`【二次确认】确定要执行「${titleTxt}」吗？\n如果是停止或重启互通共生服，系统将自动先执行 save-all flush 保存玩家数据。`)) return;
+  showToast(`正在执行: ${titleTxt} ...`);
+  runMwAction({ op: "cluster_service", target, action }, `${titleTxt} 已完成`);
+}
+
+function createMwSubworld() {
+  const name = document.getElementById("mwNewName").value.trim();
+  const server = document.getElementById("mwTargetSrv").value;
+  const generator = document.getElementById("mwGenType").value;
+  const desc = document.getElementById("mwNewDesc").value.trim();
+  if (!name) return showToast("请输入子世界英文标识名（如 shop_plots）", true);
+  showToast("正在通过 RCON 动态创建并挂载独立子世界...");
+  runMwAction({ op: "create_subworld", name, server, generator, desc }, `独立子世界 multiworld:${name} 创建指令已下发`);
+}
+
+function promptTpSubworld(world_id, server) {
+  const player = prompt(`请输入要传送至【${world_id}】的在线玩家英文名（手机基岩版玩家请带 . 前缀）：`);
+  if (!player) return;
+  runMwAction({ op: "tp_subworld", world_id, server, player }, `已下发传送 ${player} -> ${world_id}`);
+}
+
+function addPortalScenarioRule() {
+  const name = document.getElementById("portalRuleName").value.trim();
+  const frame_block = document.getElementById("portalFrameBlk").value.trim() || "海晶石砖 + 传送符文";
+  const target = document.getElementById("portalTargetTxt").value.trim();
+  if (!name || !target) return showToast("请填写传送门名称与通往的目标世界/地标", true);
+  document.getElementById("portalRuleName").value = "";
+  document.getElementById("portalTargetTxt").value = "";
+  runMwAction({ op: "save_portal_rule", name, frame_block, rune_item: "Custom Portals 传送符文", target }, "已登记传送门规则");
+}
+
+function assignPlayerTier() {
+  const player = document.getElementById("permPlayerName").value.trim();
+  const tier = document.getElementById("permTierSel").value;
+  if (!player) return showToast("请输入目标玩家名", true);
+  runMwAction({ op: "set_player_tier", player, tier }, `已为玩家 ${player} 双服同步授予 ${tier} 等级权限`);
+}
+
+/* -------- 2026.12.21 Client Hot-Updater Push & Primary/Backup Keypair Center -------- */
+async function loadUpdaterCenter() {
+  try {
+    const { data } = await api("/api/updater/status");
+    renderUpdaterCenter(data);
+  } catch (e) { showToast("加载热更新中心失败: " + e.message, true); }
+}
+
+function renderUpdaterCenter(data) {
+  document.getElementById("updRelVer").value = data.release_version || "20261221.1";
+  document.getElementById("updRelNotes").value = data.release_notes || "";
+  const ecs = data.last_ecs_sync || {};
+  document.getElementById("updPublishMeta").textContent =
+    `最近签名发布: ${data.last_published_at || '-'} (已发布受管文件 ${data.published_file_count || 0} 项) · 阿里云备用镜像同步: ${ecs.detail || '待同步'}`;
+
+  document.getElementById("updaterChannelsBox").innerHTML = (data.channels || []).map(c =>
+    `<span class="badge active" style="padding:5px 10px;">🟢 ${esc(c.name)}: <code>${esc(c.url)}</code></span>`
+  ).join("");
+
+  document.getElementById("updKeysTbody").innerHTML = (data.keys || []).map(k => {
+    const isAct = k.status === "active";
+    const badge = isAct ? '<span class="badge active">生效中 (Active)</span>' : '<span class="badge warn">已弃用 (自动回退备用密钥)</span>';
+    const nextSt = isAct ? "deprecated" : "active";
+    const btnTxt = isAct
+      ? (k.role === "primary" ? "⚠️ 弃用主密钥 (切备用)" : "⚠️ 临时停用备用密钥")
+      : "↩ 恢复启用此密钥";
+    return `<tr>
+      <td><b>${esc(k.label)}</b><div class="sub">ID: <code>${esc(k.key_id)}</code></div></td>
+      <td><code>${esc(k.pub_fingerprint)}</code></td>
+      <td>${badge}</td>
+      <td><button class="btn ${isAct ? 'btn-warn' : 'btn-ok'}" style="padding:4px 9px;font-size:12px;" onclick="toggleUpdaterKey('${esc(k.key_id)}','${nextSt}','${esc(k.label)}')">${btnTxt}</button></td>
+    </tr>`;
+  }).join("");
+
+  document.getElementById("updPullLogsTbody").innerHTML = (data.pull_logs || []).map(l => `
+    <tr>
+      <td class="sub">${esc(l.time)}</td>
+      <td><code>${esc(l.ip)}</code></td>
+      <td><span class="badge ${l.role === 'backup' ? 'warn' : 'active'}">${esc(l.key_id)}</span></td>
+      <td class="sub">${esc(l.action)}</td>
+    </tr>`).join("") || `<tr><td colspan="4" class="sub">暂无客户端拉取流水（朋友运行一键热更新脚本后实时显示）</td></tr>`;
+
+  document.getElementById("updRemovedModsList").innerHTML = (data.removed_mods || []).map(fn =>
+    `<span class="badge inactive" style="display:inline-flex;align-items:center;gap:6px;">🗑 ${esc(fn)} <a href="javascript:void(0)" style="color:#fca5a5;text-decoration:none;" onclick="manageUpdater({op:'del_removed_mod',filename:'${esc(fn)}'},'已移出下线表')">✕</a></span>`
+  ).join("") || `<span class="sub">当前无待下线旧模组</span>`;
+
+  const sfiles = data.staged_files || [];
+  document.getElementById("updStagedCnt").textContent = sfiles.length;
+  document.getElementById("updStagedTbody").innerHTML = sfiles.map(f => `
+    <tr>
+      <td><b>${esc(f.filename)}</b><div class="sub"><code>${esc(f.rel_path)}</code></div></td>
+      <td>${f.size_kb} KB</td>
+      <td><span class="badge">${f.policy === 'if_missing' ? '仅缺失补齐' : '强制同步'}</span></td>
+      <td><button class="btn btn-err" style="padding:3px 8px;font-size:11.5px;" onclick="removeStagedHotFile('${esc(f.rel_path)}')">移出</button></td>
+    </tr>`).join("") || `<tr><td colspan="4" class="sub">分发池暂无文件</td></tr>`;
+
+  document.getElementById("updWatchlistTbody").innerHTML = (data.pending_watchlist || []).map(w => `
+    <tr>
+      <td><b>${esc(w.name)}</b><div class="sub"><span class="badge">${esc(w.category || '待办')}</span></div></td>
+      <td class="sub"><b style="color:#e2e8f0;">${esc(w.current_status)}</b><br>${esc(w.note || '')}</td>
+      <td><button class="btn btn-ghost" style="padding:3px 8px;font-size:11.5px;" onclick="manageUpdater({op:'del_watchlist',id:'${esc(w.id)}'},'已移除该待办项')">完成/移除</button></td>
+    </tr>`).join("") || `<tr><td colspan="3" class="sub">暂无待办模组</td></tr>`;
+}
+
+function syncUpdRelPreview() {
+  const slot = document.getElementById("updTargetSlot").value;
+  const fi = document.getElementById("updFileInput");
+  const fn = (fi.files && fi.files.length) ? fi.files[0].name : "";
+  document.getElementById("updFinalRelPath").value = slot + fn;
+}
+
+async function manageUpdater(payload, okMsg) {
+  try {
+    const res = await api("/api/updater/manage", { method: "POST", timeoutMs: 60000, json: payload });
+    renderUpdaterCenter(res.data);
+    if (okMsg) showToast(okMsg);
+  } catch (e) { showToast(e.message, true); }
+}
+
+function toggleUpdaterKey(key_id, status, label) {
+  const msg = status === "deprecated"
+    ? `【二次确认】确定将【${label}】标记为已弃用吗？\n弃用后，所有朋友运行一键更新脚本时将自动检测并无缝切换至另一把有效备用公私钥继续同步（并同步通知阿里云镜像节点）。`
+    : `确定重新恢复启用【${label}】吗？`;
+  if (!confirm(msg)) return;
+  manageUpdater({ op: "set_key_status", key_id, status }, `密钥状态已更新: ${key_id} -> ${status}`);
+}
+
+async function uploadClientHotFile() {
+  const fi = document.getElementById("updFileInput");
+  const rel = document.getElementById("updFinalRelPath").value.trim();
+  const pol = document.getElementById("updFilePolicy").value;
+  if (!fi.files.length || !rel) return showToast("请先选择本地文件并确认客户端相对路径", true);
+  const file = fi.files[0];
+  showToast(`正在上传客户端更新文件 ${file.name} ...`);
+  try {
+    const url = `/api/updater/upload?rel_path=${encodeURIComponent(rel)}&policy=${encodeURIComponent(pol)}`;
+    const res = await api(url, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+    fi.value = "";
+    renderUpdaterCenter(res.data);
+    showToast(`上传成功: ${rel}（请点击上方“生成签名清单并推送至三通道”正式发布）`);
+  } catch (e) { showToast(e.message, true); }
+}
+
+function removeStagedHotFile(rel_path) {
+  const retire = rel_path.endsWith(".jar") ? confirm(`从热更新分发池移出 ${rel_path}：\n点击“确定”同时将其加入【朋友客户端自动归档下线表】（推荐）；点击“取消”仅从列表移除。`) : false;
+  manageUpdater({ op: "delete_staged_file", rel_path, add_to_removed: retire }, `已移出: ${rel_path}`);
+}
+
+function addRetiredClientMod() {
+  const fn = document.getElementById("updRetireModInput").value.trim();
+  if (!fn) return;
+  document.getElementById("updRetireModInput").value = "";
+  manageUpdater({ op: "add_removed_mod", filename: fn }, `已加入下线自动归档表: ${fn}`);
+}
+
+function addWatchlistItem() {
+  const name = document.getElementById("watchModName").value.trim();
+  const note = document.getElementById("watchModNote").value.trim();
+  if (!name) return showToast("请填写待办模组名称", true);
+  document.getElementById("watchModName").value = "";
+  document.getElementById("watchModNote").value = "";
+  manageUpdater({ op: "add_watchlist", name, current_status: "已列入待办跟踪，待稳定后热更新推送", note }, "已记入待办模组预备池");
+}
+
+function publishClientUpdate() {
+  const release_version = document.getElementById("updRelVer").value.trim() || "20261221.1";
+  const release_notes = document.getElementById("updRelNotes").value.trim();
+  showToast("正在进行 RSA-2048 签名并同步至三通道（含阿里云备用节点）...");
+  manageUpdater({ op: "publish", release_version, release_notes, push_ecs: true }, `已成功签名并发布版本 ${release_version}！`);
+}
+
+(async function init() {
+  try {
+    const me = await api("/api/auth/me");
+    CSRF_TOKEN = me.csrf;
+    showApp();
+  } catch (_) {
+    showLogin();
+  }
+})();
+</script>
+</body>
+</html>

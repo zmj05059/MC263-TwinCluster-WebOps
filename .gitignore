@@ -1,0 +1,27 @@
+# ==============================================================================
+# Private & Sensitive Operational Files (NEVER COMMIT TO PUBLIC GITHUB)
+# All real keys, passwords, tokens, and private topology notes live exclusively
+# inside _private_vault/ on the local maintainer machine.
+# ==============================================================================
+_private_vault/
+*.private.*
+*.env.private
+*.toml.private
+*.pem
+*.key
+forwarding.secret
+accounts.json
+
+# Real RSA-2048 & HMAC production key files (keep *.example.json tracked!)
+updater_keys_server.json
+client_auth_keys.json
+mirror_keys.json
+servers.private.dat
+
+# Python / OS / temporary build caches
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak

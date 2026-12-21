@@ -1,0 +1,13 @@
+{
+  "mirror_sync_token": "<GENERATED_RANDOM_64_HEX_TOKEN>",
+  "client_keys": {
+    "primary_20261221": {
+      "status": "active",
+      "public_pem": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"
+    },
+    "backup_20261221": {
+      "status": "active",
+      "public_pem": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"
+    }
+  }
+}

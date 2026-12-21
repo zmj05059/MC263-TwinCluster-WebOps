@@ -1,0 +1,27 @@
+bedrock:
+  address: "::"
+  port: 19132
+  clone-remote-port: false
+  motd1: "MC 26.3 家庭熟人双子服"
+  motd2: "手机基岩版与电脑Java同图互通"
+  server-name: "MC 26.3 Crossplay"
+  transport: nethernet
+  advertise-addresses:
+    - "frp-node1.example.com:26209"
+    - "203.0.113.10:19132"
+    - "mc.example.com:19132"
+java:
+  auth-type: floodgate
+  forward-hostname: false
+floodgate-key-file: ../floodgate/key.pem
+command-suggestions: true
+passthrough-player-counts: true
+max-players: 20
+show-coordinates: true
+above-bedrock-nether-building: true
+xbox-achievements-enabled: false
+metrics:
+  enabled: false
+mtu: 1400
+use-direct-connection: true
+config-version: 12
