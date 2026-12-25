@@ -210,6 +210,16 @@
     "download_url": "https://cdn.modrinth.com/data/8dI2tmqs/versions/CsEpiziv/FabricProxy-Lite-2.12.0.jar"
   },
   {
+    "filename": "fabrictailor-2.11.0.jar",
+    "mod_id": "fabrictailor",
+    "name": "Fabric Tailor",
+    "version": "${version}",
+    "size_bytes": 201710,
+    "sha1": "1111979a07fc3051892808f972354879b150d64b",
+    "sha256": "d80d0378491df4e3a8c94198a6f1acf53c33967d8a92bd06a8c1f19dff06cf0c",
+    "download_url": "https://cdn.modrinth.com/data/g8w1NapE/versions/UfZLJmX7/fabrictailor-2.11.0.jar"
+  },
+  {
     "filename": "ferritecore-9.0.0-fabric.jar",
     "mod_id": "ferritecore",
     "name": "FerriteCore",
@@ -328,6 +338,16 @@
     "sha1": "b3398b22215bcec18813a5cf764b3a8c153fe8ba",
     "sha256": "18598fcb95a83f6723d8bc68a905500ed5ecac92e9909ce1f25409cdebe2df49",
     "download_url": "https://cdn.modrinth.com/data/Vebnzrzj/versions/DzQPkkXY/LuckPerms-Fabric-5.5.85.jar"
+  },
+  {
+    "filename": "mc-edge-proxycmds-26.3.jar",
+    "mod_id": "mcedge_proxycmds",
+    "name": "MC Edge Proxy Command Tab-Complete Stubs",
+    "version": "2026.12.22",
+    "size_bytes": 2234,
+    "sha1": "6a44b3de34704ed48dd32de7ea59a93437c9b70f",
+    "sha256": "0064c740442f93c10e65d94dfc22bce327638ac95203c13af573045ba3c02e51",
+    "download_url": ""
   },
   {
     "filename": "mcpitanlib-4.0.9-26.3-fabric.jar",

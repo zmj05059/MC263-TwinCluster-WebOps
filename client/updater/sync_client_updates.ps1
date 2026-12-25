@@ -1,21 +1,35 @@
 ﻿#Requires -Version 5.1
+<#
+  Minecraft 26.3 客户端关键文件强校验与残缺包精准修复热更新器 (v2026.12.22)
+  核心特性：
+    1. 三通道高可用择优拉取（樱花穿透 IPv4 IP-TLS -> 家庭原生 IPv6 -> 阿里云 ECS 备用镜像）
+    2. 主备双 RSA-2048 非对称密钥鉴权（默认主密钥弃用时自动零配置切换备用密钥）
+    3. 关键文件分级强校验与残缺/陈旧整合包精准收敛修复：
+       - 自动恢复损坏的 JAR、清理半截临时文件、归档同 mod_id 旧版本冲突模组与未受管残留模组（支持 keep_custom_mods.txt 白名单）
+       - 自动修复实例核心基线（mmc-pack.json、instance.cfg 无侵入运行时钩子、国内皮肤站配置、五线 servers.dat）
+       - 同步完成后对所有 critical 关键核心文件执行 100% 二次字节大小与 SHA-256 完整性终检门禁！
+#>
 param(
     [switch]$SilentCheckOnly,
+    [switch]$NonInteractive,
     [string]$OverrideChannelsJson = ""
 )
 $ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-# 传输层允许高可用节点IP直连TLS握手，安全性由下方双层2048位RSA非对称数字签名与文件SHA-256强校验保证
 [Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
 
 $updaterDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $clientRoot = Split-Path -Parent $updaterDir
-$mcDir      = Join-Path $clientRoot "instances\26.3\minecraft"
+$instDir    = Join-Path $clientRoot "instances\26.3"
+$mcDir      = Join-Path $instDir "minecraft"
+$modsDir    = Join-Path $mcDir "mods"
 $keysFile   = Join-Path $updaterDir "client_auth_keys.json"
+$keepFile   = Join-Path $updaterDir "keep_custom_mods.txt"
 
 Write-Host "==================================================================" -ForegroundColor Cyan
-Write-Host "  Minecraft 26.3 客户端高可用签名热更新同步器 (构建基线: 20261221)" -ForegroundColor Cyan
-Write-Host "  机制：樱花IPv4 + 家庭原生IPv6 + 阿里云备用三通道 | 主备双公私钥验签" -ForegroundColor DarkCyan
+Write-Host "  Minecraft 26.3 客户端关键文件强校验与精准修复同步器 (v2026.12.22)" -ForegroundColor Cyan
+Write-Host "  机制：三通道高可用 | 主备双RSA-2048验签 | 残缺/旧版整合包全量基线校准" -ForegroundColor DarkCyan
 Write-Host "=================================================================="
 
 if (-not (Test-Path $keysFile)) {
@@ -28,6 +42,12 @@ if (Get-Process -Name "javaw","java" -ErrorAction SilentlyContinue | Where-Objec
     Write-Host "[提示] 检测到当前整合包的 Minecraft 游戏窗口正在运行中！" -ForegroundColor Yellow
     Write-Host "       为防止 Windows 文件占用锁导致模组替换不完整，请先关闭游戏窗口后再运行一键更新。" -ForegroundColor Yellow
     exit 2
+}
+
+# 若上次存在异常断电遗留的临时停放文件，先无损归位后再做完整校准
+$cleanupScript = Join-Path $updaterDir "ephemeral_cleanup.ps1"
+if (Test-Path $cleanupScript) {
+    try { & $cleanupScript | Out-Null } catch {}
 }
 
 $cfg = [System.IO.File]::ReadAllText($keysFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
@@ -57,8 +77,6 @@ $clientRsa = New-RsaFromJsonParams $keyObj.rsa_params $true
 $pubVerifyRsa = New-RsaFromJsonParams $cfg.server_publisher_public_key.rsa_params $false
 
 function Invoke-SignedUpdaterRequest([string]$baseUrl, [string]$apiPath, [string]$outFile = "", [int]$timeoutSec = 15) {
-    $ts = [int][double]::Parse((Get-Date -UFormat %s))
-    # Use UTC epoch seconds accurately
     $ts = [int]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
     $nonce = [guid]::NewGuid().ToString("N").Substring(0, 16)
     $kid = $script:keyObj.key_id
@@ -68,10 +86,10 @@ function Invoke-SignedUpdaterRequest([string]$baseUrl, [string]$apiPath, [string
 
     $req = [System.Net.HttpWebRequest]::Create($baseUrl.TrimEnd('/') + $apiPath)
     $req.Method = "GET"
-    $req.Proxy  = $null  # 强制绕过本机系统代理，直连国内樱花/原生IPv6/阿里云BGP
+    $req.Proxy  = $null
     $req.Timeout = $timeoutSec * 1000
     $req.ReadWriteTimeout = 60000
-    $req.UserAgent = "MCEdgeClientUpdater/20261221"
+    $req.UserAgent = "MCEdgeClientUpdater/20261222"
     $req.Headers.Add("X-MC-KeyId", $kid)
     $req.Headers.Add("X-MC-Timestamp", $ts.ToString())
     $req.Headers.Add("X-MC-Nonce", $nonce)
@@ -127,13 +145,29 @@ function Get-FileSha256Lower([string]$p) {
     }
 }
 
-# 1. 按三通道优先级探测并拉取服务端签名更新清单
-$manifest = $null
-$healthyChannels = @()
+function Get-LocalJarModMeta([string]$jarPath) {
+    try {
+        $len = (Get-Item $jarPath).Length
+        if ($len -lt 64) { return @{ valid = $false; mod_id = "" } }
+        $za = [System.IO.Compression.ZipFile]::OpenRead($jarPath)
+        try {
+            $ent = $za.GetEntry("fabric.mod.json")
+            if (-not $ent) { return @{ valid = $true; mod_id = "" } }
+            $sr = New-Object System.IO.StreamReader($ent.Open(), [System.Text.Encoding]::UTF8)
+            try { $raw = $sr.ReadToEnd() } finally { $sr.Close() }
+            if ($raw -match '"id"\s*:\s*"([^"]+)"') {
+                return @{ valid = $true; mod_id = $Matches[1] }
+            }
+            return @{ valid = $true; mod_id = "" }
+        } finally {
+            $za.Dispose()
+        }
+    } catch {
+        return @{ valid = $false; mod_id = "" }
+    }
+}
 
-foreach ($ch in $channels) {
-    $effUrl = $ch.base_url
-    # 1. 樱花国内多线TCP隧道对明文HTTP/域名SNI有备案网关拦截，优先直查阿里DNS获取真实节点IP（防Clash/Mihomo Fake-IP绕远）并升级为加密TLS通道直通
+function Resolve-EffectiveChannelUrl([string]$effUrl) {
     if ($effUrl -match "^https?://(frp-[a-z0-9.-]+):(\d+)") {
         $sHost = $Matches[1]
         $sPort = $Matches[2]
@@ -148,27 +182,33 @@ foreach ($ch in $channels) {
                 if ($ip4) { $realIp = $ip4.IPAddressToString }
             } catch {}
         }
-        if ($realIp) {
-            $effUrl = "https://${realIp}:$sPort"
+        if ($realIp) { return "https://${realIp}:$sPort" }
+    }
+    if ($effUrl -match "^http://([a-z0-9.-]+\.[a-z]{2,}):(\d+)") {
+        $dHost = $Matches[1]
+        $uPort = $Matches[2]
+        if ($dHost -notmatch "^\d+\.\d+\.\d+\.\d+$") {
+            try {
+                $v6Rec = Resolve-DnsName $dHost -Type AAAA -Server "223.5.5.5" -ErrorAction Stop | Where-Object { $_.IPAddress } | Select-Object -First 1
+                if ($v6Rec -and $v6Rec.IPAddress) { return "http://[$($v6Rec.IPAddress)]:$uPort" }
+            } catch {}
         }
     }
-    # 2. 若本机开启了 Clash/Mihomo TUN 过滤了纯 IPv6 域名解析，自动向阿里公共 DNS 直查真实 AAAA 地址绕过代理劫持
-    if ($effUrl -match "^http://mc\.mjiang\.me:(\d+)") {
-        $uPort = $Matches[1]
-        try {
-            $v6Rec = Resolve-DnsName "mc.example.com" -Type AAAA -Server "223.5.5.5" -ErrorAction Stop | Where-Object { $_.IPAddress } | Select-Object -First 1
-            if ($v6Rec -and $v6Rec.IPAddress) {
-                $effUrl = "http://[$($v6Rec.IPAddress)]:$uPort"
-            }
-        } catch {}
-    }
+    return $effUrl
+}
+
+# 1. 按三通道优先级探测并拉取服务端签名更新清单
+$manifest = $null
+$healthyChannels = @()
+
+foreach ($ch in $channels) {
+    $effUrl = Resolve-EffectiveChannelUrl $ch.base_url
     $chEff = [PSCustomObject]@{ id = $ch.id; name = $ch.name; base_url = $effUrl }
     Write-Host ("-> 正在尝试 [{0}] ({1}) ..." -f $chEff.name, $chEff.base_url) -ForegroundColor Gray
     $res = Invoke-SignedUpdaterRequest -baseUrl $chEff.base_url -apiPath "/updater/v1/manifest" -timeoutSec 5
     if ($res.ok) {
         try {
             $mCandidate = $res.body | ConvertFrom-Json
-            # 验证服务端发布私钥对清单的防篡改 RSA-SHA256 数字签名（严格按服务端已排序的 JSON 数组原始顺序拼接，避免跨语言大小写排序差异）
             $entriesSummary = (@($mCandidate.files) | ForEach-Object { "$($_.rel_path):$($_.sha256):$($_.size):$($_.policy)" }) -join ";"
             $removedSummary = (@($mCandidate.removed_mods)) -join ","
             $mHash = [System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes("$entriesSummary|$removedSummary"))
@@ -183,7 +223,7 @@ foreach ($ch in $channels) {
             $healthyChannels += $chEff
             if (-not $manifest) {
                 $manifest = $mCandidate
-                Write-Host ("   [连接成功 & 验签通过] 当前认证密钥: {0} | 最新服务端发布版本: {1} ({2})" -f $script:keyObj.key_id, $manifest.release_version, $manifest.published_at) -ForegroundColor Green
+                Write-Host ("   [连接成功 & 验签通过] 认证密钥: {0} | 服务端最新发行版: {1} ({2})" -f $script:keyObj.key_id, $manifest.release_version, $manifest.published_at) -ForegroundColor Green
             }
         } catch {
             Write-Host ("   [解析失败] {0}" -f $_.Exception.Message) -ForegroundColor DarkYellow
@@ -194,101 +234,181 @@ foreach ($ch in $channels) {
 }
 
 if (-not $manifest) {
-    Write-Host "`n[失败] 三条更新通道（樱花穿透 / 家庭原生IPv6 / 阿里云备用节点）当前均未能拉取到有效签名清单，请检查本机网络连接。" -ForegroundColor Red
+    Write-Host "`n[失败] 三条更新通道（樱花穿透 / 家庭原生IPv6 / 阿里云备用节点）当前均未能拉取到有效签名清单，请检查网络连接。" -ForegroundColor Red
     exit 3
 }
 
 if ($manifest.release_notes) {
-    Write-Host "`n[本次服务端更新说明] $($manifest.release_notes)" -ForegroundColor Cyan
+    Write-Host "`n[本次发行说明] $($manifest.release_notes)" -ForegroundColor Cyan
 }
 
-# 2. 归档服务端已下线/替换的旧客户端模组（无损移入 disabled_mods/auto_archived）
-$archiveDir = Join-Path $mcDir ("disabled_mods\auto_archived_" + (Get-Date -Format "yyyyMMdd"))
-$archivedCount = 0
-foreach ($rmName in $manifest.removed_mods) {
-    if (-not $rmName) { continue }
-    $rmPath = Join-Path $mcDir ("mods\" + [System.IO.Path]::GetFileName($rmName))
-    if (Test-Path $rmPath) {
-        if (-not (Test-Path $archiveDir)) { New-Item -ItemType Directory -Path $archiveDir -Force | Out-Null }
-        $dstArc = Join-Path $archiveDir ([System.IO.Path]::GetFileName($rmName))
-        Move-Item -Path $rmPath -Destination $dstArc -Force
-        Write-Host "  [自动归档旧模组] 已下线旧文件 $rmName -> disabled_mods\" -ForegroundColor Yellow
-        $archivedCount++
+if (-not (Test-Path $modsDir)) { New-Item -ItemType Directory -Path $modsDir -Force | Out-Null }
+
+# 2. 深度扫描本地 mods/ 目录：清理半截残留文件、损坏 JAR、同 mod_id 历史版本冲突及旧整合包废弃模组
+$customKeepSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+if (Test-Path $keepFile) {
+    Get-Content $keepFile -Encoding UTF8 | ForEach-Object {
+        $ln = $_.Trim()
+        if ($ln -and -not $ln.StartsWith("#")) { [void]$customKeepSet.Add($ln) }
     }
 }
 
-# 3. 逐项比对 SHA-256 增量下载缺失或有变更的模组与关键配置文件
-$toDownload = @()
+$expectedModByFile = @{}
+$expectedModIds    = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+foreach ($f in $manifest.files) {
+    if ($f.rel_path -like "instances/26.3/minecraft/mods/*.jar") {
+        $fn = [System.IO.Path]::GetFileName($f.rel_path)
+        $expectedModByFile[$fn.ToLowerInvariant()] = $f
+        if ($f.PSObject.Properties["mod_id"] -and $f.mod_id) {
+            [void]$expectedModIds.Add([string]$f.mod_id)
+        }
+    }
+}
+
+$archiveDir = Join-Path $mcDir ("disabled_mods\reconciled_" + (Get-Date -Format "yyyyMMdd_HHmmss"))
+$archivedCount = 0
+
+function Move-ToReconcileArchive([string]$srcFile, [string]$reasonTag) {
+    if (-not (Test-Path $archiveDir)) { New-Item -ItemType Directory -Path $archiveDir -Force | Out-Null }
+    $baseName = [System.IO.Path]::GetFileName($srcFile)
+    $dst = Join-Path $archiveDir $baseName
+    if (Test-Path $dst) { $dst = Join-Path $archiveDir ("dup_" + [guid]::NewGuid().ToString("N").Substring(0,6) + "_" + $baseName) }
+    Move-Item -Path $srcFile -Destination $dst -Force
+    Write-Host ("  [旧包清理/{0}] {1} -> disabled_mods\" -f $reasonTag, $baseName) -ForegroundColor Yellow
+    $script:archivedCount++
+}
+
+# 清理曾中断下载留下的 *.updating_tmp
+Get-ChildItem -Path $instDir -Filter "*.updating_tmp" -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+
+# 检查显式下线列表 + 全目录未受管/损坏/同 mod_id 旧版本模组
+$removedExplicit = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+foreach ($r in $manifest.removed_mods) { if ($r) { [void]$removedExplicit.Add([System.IO.Path]::GetFileName($r)) } }
+
+if (-not $SilentCheckOnly) {
+    foreach ($jf in (Get-ChildItem -Path $modsDir -Filter "*.jar" -File -ErrorAction SilentlyContinue)) {
+        $fnLower = $jf.Name.ToLowerInvariant()
+        if ($customKeepSet.Contains($jf.Name)) { continue }
+
+        $meta = Get-LocalJarModMeta $jf.FullName
+        if (-not $meta.valid) {
+            Move-ToReconcileArchive $jf.FullName "损坏JAR隔离"
+            continue
+        }
+        if ($removedExplicit.Contains($jf.Name)) {
+            Move-ToReconcileArchive $jf.FullName "服务端已下线"
+            continue
+        }
+        if (-not $expectedModByFile.ContainsKey($fnLower)) {
+            if ($meta.mod_id -and $expectedModIds.Contains($meta.mod_id)) {
+                Move-ToReconcileArchive $jf.FullName ("旧版同ID冲突:" + $meta.mod_id)
+            } else {
+                Move-ToReconcileArchive $jf.FullName "旧版未受管残留"
+            }
+        }
+    }
+}
+
+# 3. 按【关键核心文件 (critical) 优先 -> 可选体验文件 (optional) 次之】校验字节长度与 SHA-256
+$critMissing = @()
+$optMissing  = @()
 $upToDateCount = 0
 
 foreach ($item in $manifest.files) {
     $rel = $item.rel_path -replace '/', '\'
     if ($rel.Contains("..") -or [System.IO.Path]::IsPathRooted($rel)) { continue }
+    $tier = if ($item.PSObject.Properties["tier"] -and $item.tier) { [string]$item.tier } else { "critical" }
     $localTarget = Join-Path $clientRoot $rel
+
     if (Test-Path $localTarget) {
-        if ($item.policy -eq "if_missing") {
+        if ($item.policy -eq "if_missing" -and (Get-Item $localTarget).Length -gt 0) {
             $upToDateCount++
             continue
         }
-        $localSha = Get-FileSha256Lower $localTarget
-        if ($localSha -eq $item.sha256.ToLowerInvariant()) {
-            $upToDateCount++
-            continue
-        }
-    }
-    $toDownload += $item
-}
-
-if ($toDownload.Count -eq 0) {
-    Write-Host ("`n=== 核验完毕！你的客户端所有 {0} 项受管模组与配置均已是最新状态 (归档旧项: {1}) ===" -f $upToDateCount, $archivedCount) -ForegroundColor Green
-    exit 0
-}
-
-if ($SilentCheckOnly) {
-    Write-Host ("检测到 {0} 个文件待更新。" -f $toDownload.Count)
-    exit 0
-}
-
-Write-Host ("`n发现 {0} 项新增/变更文件需要同步（{1} 项本地已一致无需重下）：" -f $toDownload.Count, $upToDateCount) -ForegroundColor Yellow
-$dlSuccess = 0
-
-foreach ($item in $toDownload) {
-    $rel = $item.rel_path -replace '/', '\'
-    $localTarget = Join-Path $clientRoot $rel
-    $tmpTarget = $localTarget + ".updating_tmp"
-    $sizeKB = [Math]::Max(1, [Math]::Round($item.size / 1024, 1))
-    Write-Host ("  -> 正在同步: {0} ({1} KB) ..." -f $item.rel_path, $sizeKB) -NoNewline
-
-    $encodedRel = ($item.rel_path.Split('/') | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/'
-    $apiFileUrl = "/updater/v1/file/" + $encodedRel
-    $gotIt = $false
-
-    # 先走最快主通道，若中途网络抖动自动故障切换至剩余备用通道（含阿里云ECS镜像）
-    $tryList = $healthyChannels + ($channels | Where-Object { $healthyChannels.id -notcontains $_.id })
-    foreach ($ch in $tryList) {
-        $dlRes = Invoke-SignedUpdaterRequest -baseUrl $ch.base_url -apiPath $apiFileUrl -outFile $tmpTarget -timeoutSec 45
-        if ($dlRes.ok -and (Test-Path $tmpTarget)) {
-            $gotSha = Get-FileSha256Lower $tmpTarget
-            if ($gotSha -eq $item.sha256.ToLowerInvariant()) {
-                Move-Item -Path $tmpTarget -Destination $localTarget -Force
-                # 清除 Windows 外部下载安全锁定标记 Zone.Identifier
-                Unblock-File -Path $localTarget -ErrorAction SilentlyContinue
-                Write-Host (" [完成 via {0}]" -f $ch.id) -ForegroundColor Green
-                $gotIt = $true
-                $dlSuccess++
-                break
-            } else {
-                Remove-Item $tmpTarget -Force -ErrorAction SilentlyContinue
+        $localLen = (Get-Item $localTarget).Length
+        if ($localLen -eq [int64]$item.size) {
+            $localSha = Get-FileSha256Lower $localTarget
+            if ($localSha -eq $item.sha256.ToLowerInvariant()) {
+                $upToDateCount++
+                continue
             }
         }
     }
-    if (-not $gotIt) {
-        Write-Host " [失败: 所有通道校验均未通过]" -ForegroundColor Red
-        throw "同步文件 $($item.rel_path) 失败，请稍后重试。"
+    if ($tier -eq "critical") { $critMissing += $item } else { $optMissing += $item }
+}
+
+$toDownload = @($critMissing) + @($optMissing)
+
+if ($SilentCheckOnly) {
+    Write-Host ("检测结果：关键核心待修复 {0} 项，可选体验待更新 {1} 项。" -f $critMissing.Count, $optMissing.Count)
+    exit 0
+}
+
+$dlSuccess = 0
+if ($toDownload.Count -gt 0) {
+    Write-Host ("`n发现 {0} 项文件待精准修复/同步（其中关键核心文件 {1} 项，可选体验文件 {2} 项；本地已一致 {3} 项）：" -f $toDownload.Count, $critMissing.Count, $optMissing.Count, $upToDateCount) -ForegroundColor Yellow
+
+    foreach ($item in $toDownload) {
+        $rel = $item.rel_path -replace '/', '\'
+        $tier = if ($item.PSObject.Properties["tier"] -and $item.tier) { [string]$item.tier } else { "critical" }
+        $badge = if ($tier -eq "critical") { "[关键核心]" } else { "[体验增强]" }
+        $localTarget = Join-Path $clientRoot $rel
+        $tmpTarget = $localTarget + ".updating_tmp"
+        $sizeKB = [Math]::Max(1, [Math]::Round($item.size / 1024, 1))
+        Write-Host ("  -> {0} 同步: {1} ({2} KB) ..." -f $badge, $item.rel_path, $sizeKB) -NoNewline
+
+        $encodedRel = ($item.rel_path.Split('/') | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/'
+        $apiFileUrl = "/updater/v1/file/" + $encodedRel
+        $gotIt = $false
+
+        $tryList = $healthyChannels + ($channels | Where-Object { $healthyChannels.id -notcontains $_.id } | ForEach-Object {
+            [PSCustomObject]@{ id = $_.id; name = $_.name; base_url = (Resolve-EffectiveChannelUrl $_.base_url) }
+        })
+        foreach ($ch in $tryList) {
+            $dlRes = Invoke-SignedUpdaterRequest -baseUrl $ch.base_url -apiPath $apiFileUrl -outFile $tmpTarget -timeoutSec 45
+            if ($dlRes.ok -and (Test-Path $tmpTarget)) {
+                $gotLen = (Get-Item $tmpTarget).Length
+                $gotSha = Get-FileSha256Lower $tmpTarget
+                if ($gotLen -eq [int64]$item.size -and $gotSha -eq $item.sha256.ToLowerInvariant()) {
+                    $parentDir = Split-Path -Parent $localTarget
+                    if (-not (Test-Path $parentDir)) { New-Item -ItemType Directory -Path $parentDir -Force | Out-Null }
+                    Move-Item -Path $tmpTarget -Destination $localTarget -Force
+                    Unblock-File -Path $localTarget -ErrorAction SilentlyContinue
+                    Write-Host (" [完成 via {0}]" -f $ch.id) -ForegroundColor Green
+                    $gotIt = $true
+                    $dlSuccess++
+                    break
+                } else {
+                    Remove-Item $tmpTarget -Force -ErrorAction SilentlyContinue
+                }
+            }
+        }
+        if (-not $gotIt) {
+            Write-Host " [失败: 三通道哈希校验均未通过]" -ForegroundColor Red
+            throw "同步文件 $($item.rel_path) 失败，请稍后重试。"
+        }
     }
 }
 
-# 同步刷新本地 metacache 永不过期标记
+# 4. 自动校准旧整合包的 instance.cfg 便携路径与无侵入运行时关键防崩溃钩子 + metacache 永不过期标记
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$instCfgPath = Join-Path $instDir "instance.cfg"
+if (Test-Path $instCfgPath) {
+    $ic = [System.IO.File]::ReadAllText($instCfgPath, [System.Text.Encoding]::UTF8)
+    $ic = [regex]::Replace($ic, "(?m)^JavaPath=.*$", "JavaPath=java/java-runtime-epsilon/bin/javaw.exe")
+    $ic = [regex]::Replace($ic, "(?m)^OverrideCommands=.*$", "OverrideCommands=true")
+    $preCmd  = 'PreLaunchCommand="powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"$INST_DIR/../../updater/ephemeral_launch_guard.ps1\""'
+    $postCmd = 'PostExitCommand="powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"$INST_DIR/../../updater/ephemeral_cleanup.ps1\""'
+    $ic = [regex]::Replace($ic, "(?m)^PreLaunchCommand=.*$", $preCmd)
+    $ic = [regex]::Replace($ic, "(?m)^PostExitCommand=.*$", $postCmd)
+    if ($ic -notmatch "ephemeral_runtime_mods\.txt") {
+        $ic = [regex]::Replace($ic, '(?m)^JvmArgs="(.*)"$', 'JvmArgs="$1 -Dfabric.addMods=@../ephemeral_runtime_mods.txt"')
+    }
+    [System.IO.File]::WriteAllText($instCfgPath, $ic, $utf8NoBom)
+}
+$ephListFile = Join-Path $instDir "ephemeral_runtime_mods.txt"
+[System.IO.File]::WriteAllText($ephListFile, "", $utf8NoBom)
+
 $mcCacheFile = Join-Path $clientRoot "metacache"
 if (Test-Path $mcCacheFile) {
     try {
@@ -303,10 +423,46 @@ if (Test-Path $mcCacheFile) {
             }
         }
         if ($chg) {
-            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
             [System.IO.File]::WriteAllText($mcCacheFile, ($m | ConvertTo-Json -Depth 6), $utf8NoBom)
         }
     } catch {}
 }
 
-Write-Host ("`n=== 同步大功告成！成功更新 {0} 个文件，归档下线模组 {1} 个 | 当前版本: {2} ===" -f $dlSuccess, $archivedCount, $manifest.release_version) -ForegroundColor Green
+# 5. 关键核心文件 (critical) 二次全量 SHA-256 终检门禁（确保再陈旧/残缺的整合包也 100% 精准收敛到最新基线）
+$critTotal = 0
+$critPassed = 0
+$critFailedList = @()
+
+foreach ($item in $manifest.files) {
+    $tier = if ($item.PSObject.Properties["tier"] -and $item.tier) { [string]$item.tier } else { "critical" }
+    if ($tier -ne "critical") { continue }
+    $critTotal++
+    $localTarget = Join-Path $clientRoot ($item.rel_path -replace '/', '\')
+    if (-not (Test-Path $localTarget)) {
+        $critFailedList += $item.rel_path
+        continue
+    }
+    if ($item.policy -eq "if_missing") {
+        if ((Get-Item $localTarget).Length -gt 0) { $critPassed++ } else { $critFailedList += $item.rel_path }
+        continue
+    }
+    if ((Get-Item $localTarget).Length -eq [int64]$item.size -and (Get-FileSha256Lower $localTarget) -eq $item.sha256.ToLowerInvariant()) {
+        $critPassed++
+    } else {
+        $critFailedList += $item.rel_path
+    }
+}
+
+if ($critFailedList.Count -gt 0) {
+    Write-Host ("[关键文件校验未通过] 以下关键核心文件缺失或哈希不符: " + ($critFailedList -join ", ")) -ForegroundColor Red
+    exit 4
+}
+
+# 既然本地已全量更新到最新发行版，顺带清空不再需要的运行时临时缓存包以节省磁盘空间
+$runtimeBlobCache = Join-Path $updaterDir "ephemeral_blob_cache"
+if (Test-Path $runtimeBlobCache) { Remove-Item $runtimeBlobCache -Recurse -Force -ErrorAction SilentlyContinue }
+
+Write-Host ("`n=== 关键基线校验 {0}/{0} (100%) 通过！本次修复/更新 {1} 项，清理旧残留 {2} 项 | 当前发行版: {3} ===" -f $critPassed, $dlSuccess, $archivedCount, $manifest.release_version) -ForegroundColor Green
+if (-not $NonInteractive) {
+    Write-Host "现在可以直接打开启动器畅玩重工业核电主服与跨端互通服了！" -ForegroundColor Cyan
+}

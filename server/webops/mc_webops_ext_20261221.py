@@ -29,6 +29,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 
 SHA256_DER_PREFIX = bytes.fromhex("3031300d060960864801650304020105000420")
@@ -571,7 +572,70 @@ def sha256_file(p: Path) -> str:
     return h.hexdigest().lower()
 
 
+CLIENT_OPTIONAL_EVEN_IF_ON_SERVER = {
+    "ferritecore",
+    "lithium",
+    "appleskin",
+    "voicechat",
+    "jade",
+    "roughlyenoughitems",
+    "openpartiesandclaims",
+}
+
+CRITICAL_NON_MOD_PATHS = {
+    "instances/26.3/mmc-pack.json",
+    "instances/26.3/minecraft/servers.dat",
+    "instances/26.3/minecraft/CustomSkinLoader/CustomSkinLoader.json",
+}
+
+
+def _extract_jar_mod_meta(fp: Path) -> tuple[str, str, str]:
+    if fp.suffix.lower() != ".jar" or not fp.is_file():
+        return "", "", ""
+    try:
+        with zipfile.ZipFile(fp, "r") as zf:
+            if "fabric.mod.json" in zf.namelist():
+                fmj = json.loads(zf.read("fabric.mod.json").decode("utf-8", "replace"), strict=False)
+                return str(fmj.get("id", "")), str(fmj.get("version", "")), str(fmj.get("environment", "*"))
+    except Exception:
+        pass
+    return fp.stem.lower(), "", "*"
+
+
+def _scan_industrial_mod_ids(cfg: dict) -> set[str]:
+    ind_mods_dir = Path(cfg.get("mc_root", "/home/mcserver")) / "releases" / "fabric_26.3" / "mods"
+    if not ind_mods_dir.exists():
+        # Fallback for local Windows dev testing
+        cand = Path(__file__).resolve().parent.parent / "releases" / "fabric_26.3" / "mods"
+        if cand.exists():
+            ind_mods_dir = cand
+    ids = set()
+    if ind_mods_dir.exists():
+        for jf in ind_mods_dir.glob("*.jar"):
+            mid, _, _ = _extract_jar_mod_meta(jf)
+            if mid:
+                ids.add(mid)
+    return ids
+
+
+def _classify_entry_tier(rel: str, fp: Path, ind_mod_ids: set[str], meta: dict) -> tuple[str, str, str]:
+    manual_tier = meta.get("tiers", {}).get(rel)
+    if fp.suffix.lower() == ".jar" and rel.startswith("instances/26.3/minecraft/mods/"):
+        mid, mver, menv = _extract_jar_mod_meta(fp)
+        if manual_tier in ("critical", "optional"):
+            return manual_tier, mid, mver
+        if menv == "client" or (ind_mod_ids and mid not in ind_mod_ids) or (mid in CLIENT_OPTIONAL_EVEN_IF_ON_SERVER):
+            return "optional", mid, mver
+        return "critical", mid, mver
+    if manual_tier in ("critical", "optional"):
+        return manual_tier, "", ""
+    if rel in CRITICAL_NON_MOD_PATHS:
+        return "critical", "", ""
+    return "optional", "", ""
+
+
 def build_and_sign_manifest(cfg: dict, release_version: str = "", release_notes: str = "", push_ecs: bool = True) -> dict:
+    import zipfile as _zf_unused  # ensure zipfile imported
     with UPDATER_LOCK:
         uroot = _updater_root(cfg)
         meta = _load_updater_meta(cfg)
@@ -589,6 +653,7 @@ def build_and_sign_manifest(cfg: dict, release_version: str = "", release_notes:
             shutil.rmtree(pfiles_dir, ignore_errors=True)
         shutil.copytree(sfiles_dir, pfiles_dir)
 
+        ind_mod_ids = _scan_industrial_mod_ids(cfg)
         entries = []
         for fp in sorted(pfiles_dir.rglob("*")):
             if not fp.is_file():
@@ -596,12 +661,16 @@ def build_and_sign_manifest(cfg: dict, release_version: str = "", release_notes:
             rel = fp.relative_to(pfiles_dir).as_posix()
             pol = meta.get("policies", {}).get(rel)
             if not pol:
-                pol = "if_missing" if (rel.endswith(".zip.txt") or rel.endswith("options.txt")) else "enforce"
+                pol = "if_missing" if (rel.endswith(".zip.txt") or rel.endswith("options.txt") or rel.endswith("CustomSkinLoader.json")) else "enforce"
+            tier, mid, mver = _classify_entry_tier(rel, fp, ind_mod_ids, meta)
             entries.append({
                 "rel_path": rel,
                 "sha256": sha256_file(fp),
                 "size": fp.stat().st_size,
                 "policy": pol,
+                "tier": tier,
+                "mod_id": mid,
+                "mod_version": mver,
             })
         entries.sort(key=lambda x: x["rel_path"])
         removed = sorted(set(x.strip() for x in meta.get("removed_mods", []) if x.strip()))
@@ -613,13 +682,17 @@ def build_and_sign_manifest(cfg: dict, release_version: str = "", release_notes:
         canonical = f"MCMANIFEST-v1|{meta['release_version']}|{pub_at}|{summary_hash}".encode("utf-8")
         sig_b64 = base64.b64encode(rsa_sign_sha256(canonical, pub_key["n_hex"], pub_key["d_hex"])).decode("ascii")
 
+        crit_cnt = sum(1 for e in entries if e["tier"] == "critical")
+        opt_cnt = len(entries) - crit_cnt
         manifest = {
-            "schema": "mc-edge-manifest-v1",
+            "schema": "mc-edge-manifest-v2",
             "release_version": meta["release_version"],
             "published_at": pub_at,
             "release_notes": meta.get("release_notes", ""),
             "publisher_key_id": pub_key["key_id"],
             "publisher_sig": sig_b64,
+            "critical_count": crit_cnt,
+            "optional_count": opt_cnt,
             "removed_mods": removed,
             "files": entries,
         }

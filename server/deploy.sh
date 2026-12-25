@@ -5,8 +5,8 @@ set -euo pipefail
 # MC Edge Twin-Server Cluster + WebOps v2026.12.21 One-Command Turnkey Installer
 # Architecture:
 #   - mc-velocity.service  (:25565 TCP Java + Geyser :19132 TCP/UDP Bedrock + McEdgeTwinRouter)
-#   - mc-crossplay.service (127.0.0.1:25566, RCON :25576, Voice :24455, 35 Pure-Server Mods, G1GC 2.5G)
-#   - mc-fabric.service    (127.0.0.1:25567, RCON :25575, Voice :24454, 57 Industrial Mods, ZGC 6G)
+#   - mc-crossplay.service (127.0.0.1:25566, RCON :25576, Voice :24455, 37 Pure-Server Mods, G1GC 2.5G)
+#   - mc-fabric.service    (127.0.0.1:25567, RCON :25575, Voice :24454, 59 Industrial Mods, ZGC 6G)
 #   - mc-webops.service    (:8443 HTTPS Panel + :18480 Dual-TLS/HTTP RSA-2048 Client Hot-Updater)
 # Usage: sudo bash deploy.sh [你的访问域名, 默认 mc.example.com]
 # ==============================================================================
@@ -182,7 +182,7 @@ forced-hosts = {}
 	tcp-fast-open = true
 	bungee-plugin-message-channel = true
 	show-ping-requests = false
-	failover-on-unexpected-server-disconnect = true
+	failover-on-unexpected-server-disconnect = false
 	announce-proxy-commands = true
 	log-command-executions = false
 	log-player-connections = true
@@ -238,7 +238,7 @@ fi
 chown -R "${MC_USER}:${MC_USER}" "${VEL_DIR}"
 
 echo "=================================================================="
-echo " [5/9] 部署重工业核电主服 (:25567, 57 Mods) 与互通共生服 (:25566, 35 Mods)..."
+echo " [5/9] 部署重工业核电主服 (:25567, 59 Mods) 与互通共生服 (:25566, 37 Mods)..."
 echo "=================================================================="
 RCON_PASS="$(openssl rand -hex 16)"
 SP_FILE="${MC_ROOT}/shared/server.properties"
@@ -292,7 +292,7 @@ rcon.password=${RCON_PASS}
 broadcast-rcon-to-ops=false
 EOF
 
-# 同步 Industrial (57 JARs) 与 Crossplay (35 JARs)
+# 同步 Industrial (59 JARs) 与 Crossplay (37 JARs)
 IND_REL="${MC_ROOT}/releases/fabric_26.3"
 CROSS_REL="${MC_ROOT}/releases/crossplay_26.3"
 cp -f "${BUNDLE_DIR}/releases/fabric_26.3/fabric-server-launch.jar" "${IND_REL}/fabric-server-launch.jar"

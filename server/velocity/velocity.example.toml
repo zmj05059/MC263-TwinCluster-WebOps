@@ -23,7 +23,7 @@ forced-hosts = {}
 	login-ratelimit = 500
 	connection-timeout = 5000
 	read-timeout = 30000
-	failover-on-unexpected-server-disconnect = true
+	failover-on-unexpected-server-disconnect = false
 	accepts-transfers = true
 
 [ping-passthrough]

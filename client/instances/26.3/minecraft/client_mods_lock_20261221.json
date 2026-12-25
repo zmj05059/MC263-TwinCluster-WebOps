@@ -70,6 +70,16 @@
     "download_url": "https://cdn.modrinth.com/data/38pHU3u5/versions/ajGIdU6a/CustomPortals-4.1.0%2B26.3.jar"
   },
   {
+    "filename": "CustomSkinLoader_Universal-15.2.jar",
+    "mod_id": "customskinloader-bootstrap",
+    "name": "CustomSkinLoader Bootstrap",
+    "version": "15.2",
+    "size_bytes": 224975,
+    "sha1": "3f9da8a0969866b264eab3519638e4a31c1e6c6f",
+    "sha256": "043d0828483746391209f948d36bed8d14b86b7aece87dca83e60fec6d802a6c",
+    "download_url": "https://cdn.modrinth.com/data/idMHQ4n2/versions/MIqTJrm5/CustomSkinLoader_Universal-15.2.jar"
+  },
+  {
     "filename": "easy_npc-fabric-26.3-7.23.0.jar",
     "mod_id": "easy_npc",
     "name": "Easy NPC",

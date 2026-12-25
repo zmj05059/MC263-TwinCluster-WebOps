@@ -19,6 +19,9 @@ $excludeDirs = @(
     (Join-Path $srcRoot "logs"),
     (Join-Path $srcRoot "mods"),
     (Join-Path $srcRoot "prism_launcher_update_release"),
+    (Join-Path $srcRoot "updater\ephemeral_blob_cache"),
+    (Join-Path $srcRoot "updater\archived_mods"),
+    (Join-Path $srcRoot "instances\26.3\ephemeral_parked"),
     (Join-Path $srcRoot "instances\26.3\minecraft\logs"),
     (Join-Path $srcRoot "instances\26.3\minecraft\saves"),
     (Join-Path $srcRoot "instances\26.3\minecraft\screenshots"),
@@ -34,6 +37,7 @@ $excludeFiles = @(
     "usercache.json",
     "realms_persistence.json",
     "command_history.txt",
+    "sync_history.log",
     "pack_for_friends.ps1",
     "【打包给朋友前点我】生成纯净分发压缩包.bat"
 )
@@ -68,6 +72,7 @@ foreach ($cfgRel in @("prismlauncher.cfg", "instances\26.3\instance.cfg")) {
         [System.IO.File]::WriteAllText($cfgFile, $txt, $utf8NoBom)
     }
 }
+[System.IO.File]::WriteAllText((Join-Path $stagingDir "instances\26.3\ephemeral_runtime_mods.txt"), "", $utf8NoBom)
 
 # 2. 锁定分发包 metacache 全部条目为 eternal=true，确保朋友无代理启动时绝不因缓存满 10 分钟过期而卡在海外元数据重拉
 $mcCacheFile = Join-Path $stagingDir "metacache"

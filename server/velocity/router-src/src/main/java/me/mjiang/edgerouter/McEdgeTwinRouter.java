@@ -20,7 +20,9 @@ import com.velocitypowered.api.proxy.server.RegisteredServer;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.slf4j.Logger;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.Optional;
@@ -29,28 +31,93 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 /**
- * MC Edge Twin-Server Smart Compatibility & Bedrock/Java Router (Build 20261221.2)
+ * MC Edge Twin-Server Smart Compatibility & Modded PLAY Passthrough Router (v2026.12.22)
  *
- * Capabilities:
- * 1. Mobile Bedrock (Geyser/Floodgate) -> direct to crossplay (:25566, 0 client mods required).
- * 2. Cross-Version PC Java (1.8 ~ 1.21.x, 26.1, 26.2, 26.4+ != 26.3 protocol 777) -> direct to crossplay
- *    (translated seamlessly via ViaFabric + ViaVersion + ViaBackwards + ViaRewind).
- * 3. Vanilla / Missing-Mod PC Java 26.3 -> if brand=="vanilla" or kicked during industrial configuration
- *    (missing Create/AlaIndustrial/EasyNPC/CC:Tweaked/etc.), automatically & seamlessly redirects to crossplay
- *    so any friend can immediately play on the same map without getting disconnected!
- * 4. Full 20261221 Modpack PC Java 26.3 -> joins industrial (:25567) by default, and can switch live between
- *    /hub (/crossplay) and /ind (/industrial) at any time, with bidirectional cross-server chat bridge.
+ * Key Fixes in v2026.12.22:
+ * 1. Modded Brigadier Command Tree Passthrough: Unregisters Velocity's vanilla-only
+ *    AvailableCommandsPacket (and unused sound/effect decoders) from StateRegistry.PLAY CLIENTBOUND
+ *    packetIdToSupplier so MinecraftDecoder performs zero-copy raw ByteBuf passthrough for Create,
+ *    CC:Tweaked, and EasyNPC custom command ArgumentTypes without throwing QuietRuntimeException!
+ * 2. Strict Handshake vs In-Game Disconnect Differentiation: Only triggers missing-mod fallback
+ *    when kickedDuringServerConnect() is true during Configuration/Login handshake, eliminating
+ *    false-positive fallback messages.
+ * 3. Race-Free Delayed Welcome Banner: Verifies player's live server inside the scheduled callback.
  */
 public final class McEdgeTwinRouter {
     private static final int PROTOCOL_MC_26_3 = ProtocolVersion.MINECRAFT_26_3.getProtocol();
 
     private final ProxyServer server;
+    private final Logger logger;
     private final Map<UUID, String> clientBrands = new ConcurrentHashMap<>();
     private final Map<UUID, String> compatModeReasons = new ConcurrentHashMap<>();
 
     @Inject
-    public McEdgeTwinRouter(ProxyServer server) {
+    public McEdgeTwinRouter(ProxyServer server, Logger logger) {
         this.server = server;
+        this.logger = logger;
+    }
+
+    /**
+     * Prevents Velocity's vanilla ArgumentPropertyRegistry from failing on modded Brigadier
+     * ArgumentTypes (Create, CC:Tweaked, EasyNPC, etc.) in ClientboundCommandsPacket during PLAY.
+     * Proxy commands (/hub, /ind, /twin) continue to execute natively via Serverbound command packets
+     * and tab-complete via mc-edge-proxycmds-26.3.jar on backend servers.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private void enableModdedPlayPacketRawPassthrough() {
+        String[] passthroughClasses = new String[]{
+                "com.velocitypowered.proxy.protocol.packet.AvailableCommandsPacket",
+                "com.velocitypowered.proxy.protocol.packet.ClientboundSoundEntityPacket",
+                "com.velocitypowered.proxy.protocol.packet.ClientboundStopSoundPacket",
+                "com.velocitypowered.proxy.protocol.packet.ClientboundPostEffectsPacket"
+        };
+        try {
+            Class<?> srClass = Class.forName("com.velocitypowered.proxy.protocol.StateRegistry");
+            Object playState = Enum.valueOf((Class<Enum>) srClass, "PLAY");
+            Class<?> dirClass = Class.forName("com.velocitypowered.proxy.protocol.ProtocolUtils$Direction");
+            Object clientboundDir = Enum.valueOf((Class<Enum>) dirClass, "CLIENTBOUND");
+            Method getProtoReg = srClass.getMethod("getProtocolRegistry", dirClass, ProtocolVersion.class);
+
+            Field classToIdField = null;
+            Field idToSupplierField = null;
+            int totalRemoved = 0;
+
+            for (ProtocolVersion pv : ProtocolVersion.values()) {
+                if (pv.isLegacy() || pv.isUnknown()) {
+                    continue;
+                }
+                Object protoReg = getProtoReg.invoke(playState, clientboundDir, pv);
+                if (protoReg == null) {
+                    continue;
+                }
+                if (classToIdField == null) {
+                    classToIdField = protoReg.getClass().getDeclaredField("packetClassToId");
+                    classToIdField.setAccessible(true);
+                    idToSupplierField = protoReg.getClass().getDeclaredField("packetIdToSupplier");
+                    idToSupplierField.setAccessible(true);
+                }
+                Map<Class<?>, Integer> classToId = (Map<Class<?>, Integer>) classToIdField.get(protoReg);
+                Object idToSupplier = idToSupplierField.get(protoReg);
+                Method removeByInt = idToSupplier.getClass().getMethod("remove", int.class);
+
+                for (String cn : passthroughClasses) {
+                    try {
+                        Class<?> pktCls = Class.forName(cn);
+                        Integer pid = classToId.get(pktCls);
+                        if (pid != null && pid >= 0) {
+                            Object old = removeByInt.invoke(idToSupplier, pid.intValue());
+                            if (old != null) {
+                                totalRemoved++;
+                            }
+                        }
+                    } catch (ClassNotFoundException ignored) {
+                    }
+                }
+            }
+            logger.info("[McEdgeTwinRouter] Enabled zero-copy modded PLAY packet passthrough ({} protocol mappings bypassed).", totalRemoved);
+        } catch (Throwable t) {
+            logger.error("[McEdgeTwinRouter] Failed to configure modded PLAY passthrough", t);
+        }
     }
 
     private boolean isBedrockPlayer(Player player) {
@@ -95,6 +162,8 @@ public final class McEdgeTwinRouter {
 
     @Subscribe
     public void onProxyInit(ProxyInitializeEvent event) {
+        enableModdedPlayPacketRawPassthrough();
+
         CommandManager cm = server.getCommandManager();
 
         CommandMeta hubMeta = cm.metaBuilder("hub").aliases("crossplay", "hutu").plugin(this).build();
@@ -112,6 +181,7 @@ public final class McEdgeTwinRouter {
                 player.sendMessage(Component.text("[双子服] 你当前已经在【全版本/零模组/手机电脑同图互通服】中！", NamedTextColor.YELLOW));
                 return;
             }
+            compatModeReasons.remove(player.getUniqueId());
             player.sendMessage(Component.text("[双子服] 正在传送至【全版本/手机电脑同图互通服 (crossplay)】...", NamedTextColor.AQUA));
             player.createConnectionRequest(target.get()).fireAndForget();
         });
@@ -128,11 +198,11 @@ public final class McEdgeTwinRouter {
             }
             if (isCrossVersionJava(player)) {
                 String ver = player.getProtocolVersion().getMostRecentSupportedVersion();
-                player.sendMessage(Component.text("[双子服智能兼容] 您当前使用跨版本客户端 (" + ver + ")，可在当前【互通共生服】无障碍同图游玩！若需进入 26.3 重工业核电主服，请使用 26.3 整合包并运行目录内【一键同步服务器最新模组与配置】在线热更新.bat。", NamedTextColor.GOLD));
+                player.sendMessage(Component.text("[双子服智能兼容] 您当前使用跨版本客户端 (" + ver + ")，可在当前【互通共生服】无障碍同图游玩！若需进入 26.3 重工业核电主服，请使用 26.3 整合包。", NamedTextColor.GOLD));
                 return;
             }
             if (isPureVanillaBrand(player)) {
-                player.sendMessage(Component.text("[双子服智能兼容] 检测到您当前为纯原版 (Vanilla) 无模组客户端，可在当前【互通共生服】无障碍同图联机！若需进入重工业核电主服，请运行整合包目录【一键同步服务器最新模组与配置】在线热更新.bat。", NamedTextColor.GOLD));
+                player.sendMessage(Component.text("[双子服智能兼容] 检测到您当前为纯原版 (Vanilla) 无模组客户端，可在当前【互通共生服】无障碍同图联机！若需进入重工业核电主服，请使用整合包启动。", NamedTextColor.GOLD));
                 return;
             }
             Optional<RegisteredServer> target = server.getServer("industrial");
@@ -144,6 +214,7 @@ public final class McEdgeTwinRouter {
                 player.sendMessage(Component.text("[双子服] 你当前已经在【重工业核电主服】中！", NamedTextColor.YELLOW));
                 return;
             }
+            compatModeReasons.remove(player.getUniqueId());
             player.sendMessage(Component.text("[双子服] 正在切入【重工业核电主服 (industrial)】...", NamedTextColor.GOLD));
             player.createConnectionRequest(target.get()).fireAndForget();
         });
@@ -193,6 +264,10 @@ public final class McEdgeTwinRouter {
         if (!"industrial".equals(fromName)) {
             return;
         }
+        // Only treat kicks DURING connection/configuration handshake as missing-mod / maintenance fallback!
+        if (!event.kickedDuringServerConnect()) {
+            return;
+        }
         Optional<RegisteredServer> cross = server.getServer("crossplay");
         if (cross.isEmpty()) {
             return;
@@ -206,21 +281,23 @@ public final class McEdgeTwinRouter {
         }
 
         Player p = event.getPlayer();
+        logger.info("[McEdgeTwinRouter] Player {} handshake to industrial rejected ({}); smoothly falling back to crossplay.", p.getUsername(), reasonPlain.replace("\n", " "));
+
         boolean alreadyInCrossplay = p.getCurrentServer()
                 .map(s -> "crossplay".equals(s.getServerInfo().getName()))
                 .orElse(false);
 
         if (alreadyInCrossplay) {
             event.setResult(KickedFromServerEvent.Notify.create(Component.text(
-                    "§e[双子服智能兼容] §c无法进入重工业主服（检测到客户端缺少对应工业模组或正在维护）。§a已安全保留在当前【互通共生服】继续联机！§7如需解锁重工业服，请退出游戏运行目录内 §b【一键同步服务器最新模组与配置】在线热更新.bat§7。"
+                    "§e[双子服智能兼容] §c无法切入重工业主服（检测到缺少核心工业模组或主服重启中）。§a已安全保留在当前【互通共生服】继续游玩！§7双击整合包目录 §b【一键同步服务器最新模组与配置】在线热更新.bat §7即可补齐模组。"
             )));
             return;
         }
 
-        compatModeReasons.put(p.getUniqueId(), "缺模组/旧整合包智能容错降级");
+        compatModeReasons.put(p.getUniqueId(), "缺核心模组智能容错降级");
         event.setResult(KickedFromServerEvent.RedirectPlayer.create(
                 cross.get(),
-                Component.text("§b[双子服智能兼容] §e检测到客户端未安装完整 20261221 工业模组（或主服维护中），已自动无感为您切换至【全版本/零模组互通共生服】！", NamedTextColor.AQUA)
+                Component.text("§b[双子服智能兼容] §e检测到客户端缺少核心工业注册表模组，已无感为您切换至【全版本/零模组互通共生服】！", NamedTextColor.AQUA)
         ));
     }
 
@@ -228,33 +305,37 @@ public final class McEdgeTwinRouter {
     public void onPostConnect(ServerPostConnectEvent event) {
         Player p = event.getPlayer();
         boolean firstJoin = (event.getPreviousServer() == null);
-        String curName = p.getCurrentServer().map(s -> s.getServerInfo().getName()).orElse("");
+        String targetAtEvent = p.getCurrentServer().map(s -> s.getServerInfo().getName()).orElse("");
         boolean bedrock = isBedrockPlayer(p);
-        String compatReason = compatModeReasons.remove(p.getUniqueId());
 
         server.getScheduler().buildTask(this, () -> {
             if (!p.isActive()) return;
+            String curName = p.getCurrentServer().map(s -> s.getServerInfo().getName()).orElse("");
+            // Guard against stale delayed task if player already switched servers
+            if (!curName.equals(targetAtEvent)) return;
+
+            String compatReason = compatModeReasons.remove(p.getUniqueId());
             if ("industrial".equals(curName)) {
-                p.sendMessage(Component.text("§b[双子服互通] §7当前位于 §6重工业核电主服§7；输入 §a/hub §7可一键前往 §b互通共生服 §7与手机基岩版/原版/跨版本好友同图联机！"));
+                p.sendMessage(Component.text("§b[双子服互通] §a已进入 §6重工业核电主服 (industrial)§a！§7输入 §e/hub §7可前往互通共生服与手机/原版好友同图游玩，输入 §e/skin set §7可自定义国内皮肤。"));
             } else if ("crossplay".equals(curName)) {
                 if (bedrock) {
                     p.sendMessage(Component.text("§b[基岩互通服] §a欢迎手机端进服！§7可用 §e/spawn §7主城、§e/sethome §7设家、§e/tpa §7互传、金锄头圈地；让电脑好友输入 §a/hub §7即可同图游玩！"));
                 } else if (compatReason != null) {
-                    p.sendMessage(Component.text("§b[双子服智能兼容] §a已通过【" + compatReason + "】无感进入互通共生服！§7您可直接与手机基岩版及电脑好友（输入 §a/hub§7）同图生存；若需解锁核电与机械动力主服，运行客户端 §e【一键同步服务器最新模组与配置】在线热更新.bat §7后输入 §6/ind §7即可。"));
+                    p.sendMessage(Component.text("§b[双子服智能兼容] §a已通过【" + compatReason + "】进入互通共生服！§7可直接与手机及电脑好友同图生存；若需解锁核电与机械动力主服，运行整合包内 §e【一键同步服务器最新模组与配置】在线热更新.bat §7后输入 §6/ind §7即可。"));
                 } else {
-                    p.sendMessage(Component.text("§b[双子服互通] §a已进入全版本/手机电脑同图互通共生服！§7输入 §6/ind §7可随时返回 §e重工业核电主服§7，输入 §e/twin §7查看双服在线人数。"));
+                    p.sendMessage(Component.text("§b[双子服互通] §a已进入手机/电脑同图互通共生服 (crossplay)！§7输入 §6/ind §7可随时返回重工业核电主服，输入 §e/twin §7查看双服在线人数。"));
                 }
             }
-        }).delay(1200, TimeUnit.MILLISECONDS).schedule();
+        }).delay(1000, TimeUnit.MILLISECONDS).schedule();
 
         if (firstJoin) {
             String tag = bedrock ? "§b[手机基岩版]" : (isCrossVersionJava(p) ? "§d[跨版本电脑端]" : "§a[电脑Java版]");
-            String where = "crossplay".equals(curName) ? "互通共生服" : "工业核电主服";
+            String where = "crossplay".equals(targetAtEvent) ? "互通共生服" : "重工业核电主服";
             Component notice = Component.text(tag + " §f" + p.getUsername() + " §7已上线并进入 §e" + where + "§7！");
             for (Player other : server.getAllPlayers()) {
                 if (!other.getUniqueId().equals(p.getUniqueId())) {
                     String oSrv = other.getCurrentServer().map(s -> s.getServerInfo().getName()).orElse("");
-                    if (!oSrv.equals(curName)) {
+                    if (!oSrv.equals(targetAtEvent)) {
                         other.sendMessage(notice);
                     }
                 }

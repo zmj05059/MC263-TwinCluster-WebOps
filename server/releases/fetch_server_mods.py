@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministically download and SHA-256 verify all Industrial (57) & Crossplay (35) mods + Velocity/Geyser/Floodgate."""
+"""Deterministically download and SHA-256 verify all Industrial (59) & Crossplay (37) mods + Velocity/Geyser/Floodgate."""
 import hashlib, json, pathlib, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent

@@ -1,12 +1,14 @@
-# 服务端模组清单与中文功能作用说明（Minecraft 26.3 Fabric · 20261221 双子服架构 · 工业主服 57 个 / 互通共生服 35 个）
+# 服务端模组清单与中文功能作用说明（Minecraft 26.3 Fabric · 20261223 双子服架构 · 工业主服 59 个 / 互通共生服 37 个）
 
-家庭 Linux 服务器（`xcourtniee-edge`）采用 **Velocity 前端智能网关 (`:25565` TCP + Geyser `:19132` TCP/UDP) + 重工业核电主服 (`industrial :25567`, 57 模组) + 全版本/零模组/手机基岩同图互通服 (`crossplay :25566`, 35 纯服务端模组)** 双子服架构：
-- **完整 `20261221` 整合包电脑玩家**：默认进入 `industrial` 游玩核电、机械动力、CC 电脑中控、百万矿石仓储与自定义 NPC，随时输入 `/hub` 无缝切至 `crossplay` 与手机/原版朋友同图联机，输入 `/ind` 返回工业服。
-- **跨游戏版本（1.12~1.21.x / 26.1~26.4）或未装/缺模组的电脑玩家**：由 `McEdgeTwinRouter` 智能识别或拦截缺模组握手，**自动无感切换进入 `crossplay` 互通服**，绝不掉线报错。
+家庭 Linux 服务器（`xcourtniee-edge`）采用 **Velocity 前端智能网关 (`:25565` TCP + Geyser `:19132` TCP/UDP) + 重工业核电主服 (`industrial :25567`, 59 模组) + 全版本/零模组/手机基岩同图互通服 (`crossplay :25566`, 37 纯服务端模组)** 双子服架构：
+- **完整整合包 / 非关键模组差异 / 临时热注入电脑玩家**：直连进入 `industrial` 游玩核电、机械动力、CC 电脑中控、百万矿石仓储与自定义 NPC（Velocity `McEdgeTwinRouter` 已开启 `AvailableCommandsPacket` 零拷贝透传，彻底杜绝模组自定义 Brigadier 指令参数解码回退），随时输入 `/hub` 无缝切至 `crossplay` 与手机/原版朋友同图联机，输入 `/ind` 返回工业服。
+- **跨游戏版本（1.12~1.21.x / 26.1~26.4）或未走启动器热注入的纯原版/缺核心模组电脑玩家**：由 `McEdgeTwinRouter` 在握手阶段智能识别并**自动无感切换进入 `crossplay` 互通服**，绝不掉线报错。
 - **手机/平板基岩版玩家**：无需安装任何模组，填入地址直连进入 `crossplay` 互通服与电脑玩家同图生存。
 
 | 分类 | 模组文件名 (JAR) | 中文名称 | 部署范围与服务端具体职责说明 |
 | :--- | :--- | :--- | :--- |
+| **国内皮肤** | `fabrictailor-2.11.0.jar` | **FabricTailor 服务端全员皮肤引擎** | **双子服通用**：解决中国大陆网络环境下离线/混合联机全员皮肤同步显示，默认向全体玩家开放 `/skin set`（支持正版 ID、国内直连 URL 贴图、本地上传皮肤），与客户端 `CustomSkinLoader`（LittleSkin 国内 CDN 首选）完美互补。 |
+| **指令桥接** | `mc-edge-proxycmds-26.3.jar` | **双子服网关指令树补全桥** | **双子服通用**：配合 Velocity 网关模组指令树零拷贝透传机制，在双后端原生注册 `/hub`、`/crossplay`、`/hutu`、`/ind`、`/industrial`、`/gongye`、`/twin`、`/cluster` 语法高亮与 Tab 自动补全，实际切服由前端 Velocity 零延迟拦截执行。 |
 | **史诗地形** | `Terralith_26.3_v2.6.5+26.3.jar` | **Terralith 史诗主世界群系** | **双子服通用**：纯服务端利用原版方块重构近百种高山、峡谷、火山与浮空森林群系，客户端零负担。 |
 | **史诗地形** | `Incendium_26.3_v5.5.4+26.3.jar` | **Incendium 下界生态大修** | **双子服通用**：纯服务端新增 8 大下界群系与高难度下界城堡/Boss 遗迹结构。 |
 | **史诗地形** | `lithostitched-2.0.6-fabric-26.3.jar` | **Lithostitched 世界生成扩展库** | **双子服通用**：世界生成结构拼图与群系注入性能优化底层库。 |
@@ -23,7 +25,7 @@
 | **核电仓储** | `StorageDrawers-fabric-26.3.0.1.jar` | **Storage Drawers 储物抽屉** | **仅工业主服**：大宗矿物抽屉网络与抽屉控制器服务端高速存取逻辑。 |
 | **自定义NPC** | `easy_npc-fabric-26.3-7.23.0.jar` (+`config_ui`/`bundle`) | **Easy NPC 自定义角色套件 (3 JAR)** | **仅工业主服**：服务端 NPC 实体持久化、对话剧情树、商店交易与指令触发动作。 |
 | **圈地防熊** | `flan-26.3-1.12.9-fabric.jar` | **Flan 纯服务端领地与子地皮** | **双子服通用**：金锄头 2D/3D 圈地、主城商业街子地皮划分、防越界破坏（手机基岩版与原版直用）。 |
-| **圈地防熊** | `open-parties-and-claims-fabric-26.3-0.34.1.jar` | **OPAC 组队与区块圈地** | **仅工业主服**：配合客户端 Xaero 地图实现可视化区块领地与好友组队权限共享。 |
+| **圈地防熊** | `open-parties-and-claims-fabric-26.3-0.34.1.jar` | **OPAC 组队与区块圈地** | **仅工业主服（客户端可选）**：配合客户端 Xaero 地图实现可视化区块领地与好友组队权限共享；未装客户端亦可直连工业服。 |
 | **圈地防熊** | `ledger-1.3.25.jar` | **Ledger 方块与容器查账回滚** | **双子服通用**：记录所有方块破坏放置与箱子存取流水，支持 `/ledger inspect` 查账与区域一键无损回滚。 |
 | **全息商店** | `universal_shops-1.16.0+26.3.jar` (+`polymer-bundled`) | **Universal Shops 原版化全息商店** | **双子服通用**：纯服务端实现全息悬浮展示箱子商店，支持以物易物与系统收购（手机与电脑通用）。 |
 | **分级指令** | `essential_commands-0.42.0-mc26.3.jar` | **Essential Commands 核心传送指令** | **双子服通用**：提供 `/home`、`/sethome`、`/tpa`、`/tpaccept`、`/spawn`、`/back`、`/warp`、`/rtp` 等全套经典指令。 |
@@ -45,5 +47,5 @@
 | **多核性能** | `krypton-0.3.2.jar` | **Krypton 网络协议栈加速** | **双子服通用**：原生 `libdeflate` + OpenSSL Netty 管线加速，降低区块封包延迟。 |
 | **运维监控** | `spark-1.10.187-fabric.jar` + `vtps-2.8.4.3.jar` | **Spark 剖析器 & vTPS 监控** | **双子服通用**：提供 `/spark tps` 火焰图剖析与游戏内 Tab 栏实时 TPS/MSPT 播报。 |
 | **运维建造** | `Chunky-Fabric-1.5.66.jar` + `worldedit-mod-7.4.6.jar` | **Chunky 预生成 & 创世神建筑** | **双子服通用**：后台静默预生成半径区块 + 管理员批量地形建筑编辑。 |
-| **双端协同** | `RoughlyEnoughItems-26.3.825.jar` + `Jade` + `appleskin` | **REI 配方 / Jade 储量 / 饱和度同步** | **仅工业主服**（`voicechat-fabric-2.6.27+26.3.jar` 3D 语音在工业服 `:24454` 与互通服 `:24455` 双端均启用）。 |
+| **双端协同** | `RoughlyEnoughItems-26.3.825.jar` + `Jade` + `appleskin` | **REI 配方 / Jade 储量 / 饱和度同步** | **仅工业主服（客户端可选）**（`voicechat-fabric-2.6.27+26.3.jar` 3D 语音在工业服 `:24454` 与互通服 `:24455` 双端均启用，客户端未装亦可进工业服）。 |
 | **前置运行库** | `fabric-api-0.170.0+26.3.jar` / `fabric-language-kotlin` / `ForgeConfigAPIPort` / `architectury` / `cloth-config` / `RebornCore` / `mcpitanlib` | **26.3 核心运行库矩阵** | 按需装载于工业服与互通服，全部通过 `fabric.mod.json` 与 `javap` 字节码级零缺失、零冲突校验。 |

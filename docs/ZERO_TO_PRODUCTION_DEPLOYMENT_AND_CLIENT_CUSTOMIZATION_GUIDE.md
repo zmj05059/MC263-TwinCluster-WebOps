@@ -31,8 +31,8 @@
 | 服务单元 | 监听地址与端口 | 内存与 GC 策略 | 装载模组规模 | 核心职责与接入客群 |
 | :--- | :--- | :--- | :--- | :--- |
 | **`mc-velocity.service`** | `:::25565` (TCP)<br/>`:::19132` (TCP+UDP) | `-Xms256M -Xmx512M`<br/>`G1GC` | `Geyser-Velocity` + `Floodgate` + **`McEdgeTwinRouter`** | **唯一对外统一入口**：承接樱花、阿里云、IPv6 全部流量；执行四类客户端智能分流、缺模组无感降级、`/hub` 与 `/ind` 秒切及跨服聊天桥接。 |
-| **`mc-fabric.service`**<br/>(`industrial`) | `127.0.0.1:25567`<br/>RCON `127.0.0.1:25575`<br/>语音 `:::24454/udp` | `-Xms4G -Xmx6G`<br/>`ZGC` | **57 个服务端模组** | **重工业核电主服**：完整运行核电中控、机械动力铁路、采石场、百万矿石仓储、自定义 NPC、OPAC 组队领地与自定义传送门。 |
-| **`mc-crossplay.service`**<br/>(`crossplay`) | `127.0.0.1:25566`<br/>RCON `127.0.0.1:25576`<br/>语音 `:::24455/udp` | `-Xms1536M -Xmx2560M`<br/>`G1GC` | **35 个纯服务端模组** | **全版本/零模组/手机基岩互通服**：0 客户端模组要求！同样拥有史诗地形遗迹、金锄头圈地、全息商店、查账回滚、四级传送指令与多世界。 |
+| **`mc-fabric.service`**<br/>(`industrial`) | `127.0.0.1:25567`<br/>RCON `127.0.0.1:25575`<br/>语音 `:::24454/udp` | `-Xms4G -Xmx6G`<br/>`ZGC` | **59 个服务端模组** | **重工业核电主服**：完整运行核电中控、机械动力铁路、采石场、百万矿石仓储、自定义 NPC、OPAC 组队领地与自定义传送门。 |
+| **`mc-crossplay.service`**<br/>(`crossplay`) | `127.0.0.1:25566`<br/>RCON `127.0.0.1:25576`<br/>语音 `:::24455/udp` | `-Xms1536M -Xmx2560M`<br/>`G1GC` | **37 个纯服务端模组** | **全版本/零模组/手机基岩互通服**：0 客户端模组要求！同样拥有史诗地形遗迹、金锄头圈地、全息商店、查账回滚、四级传送指令与多世界。 |
 | **`mc-webops.service`** | `:::8443` (HTTPS)<br/>`:::18480` (TLS/HTTP) | Python 3 原生守护 | 标准库 + OpenSSL 验签 | **可视化运维与热更新源站**：管理双子服生命周期、多世界三大传送门场景、四级玩家权限及主备双 RSA-2048 客户端签名热更新。 |
 
 ### 1.2 自研 `McEdgeTwinRouter` 四级客户端容错路由矩阵
@@ -44,7 +44,7 @@
 3. **纯原版 (`brand == "vanilla"`) 或缺少/未更新模组的 `26.3` PC 客户端**：
    - 若已识别 `vanilla` 品牌，直达 `crossplay`；
    - 若为旧版/残缺 Fabric 客户端（`brand == "fabric"` 但缺少 `20261221` 新增模组），尝试握手 `industrial` 被拒瞬间，**`onKicked` 事件在网关层直接拦截踢出包并执行 `RedirectPlayer.create(crossplay)`**——玩家客户端不会断开连接，而是无感平滑载入 `crossplay` 互通世界，并在进服 1.2 秒后收到中文提示（告知运行目录内一键热更新脚本即可解锁 `/ind` 重工业服）！
-4. **完整 `20261221` 42 模组 PC 客户端**：默认进入 `industrial`，且**完全兼容切入 `crossplay`**（输入 `/hub` 即可带着完整客户端进入 `crossplay` 与手机端、原版端、跨版本端好友在同一张地图并肩作战！）。
+4. **完整 `20261221` 43 模组 PC 客户端**：默认进入 `industrial`，且**完全兼容切入 `crossplay`**（输入 `/hub` 即可带着完整客户端进入 `crossplay` 与手机端、原版端、跨版本端好友在同一张地图并肩作战！）。
 
 ---
 
@@ -115,7 +115,7 @@ done
 git clone https://github.com/zmj05059/MC263-TwinCluster-WebOps.git
 cd MC263-TwinCluster-WebOps
 
-# 1. 自动下载并校验 industrial (57 JARs) + crossplay (35 JARs) + Velocity/Geyser/Floodgate 组件
+# 1. 自动下载并校验 industrial (59 JARs) + crossplay (37 JARs) + Velocity/Geyser/Floodgate 组件
 python3 server/releases/fetch_server_mods.py
 
 # 2. 生成主备双 RSA-2048 热更新公私钥对（若已有 _private_vault 生产密钥可直接拷入 /etc/mc-webops/）
@@ -259,7 +259,7 @@ sudo systemctl enable --now mc-ecs-update-mirror.service
 
 ```bash
 # 校验客户端模组目录
-python3 client/tools/verify_mod_compatibility.py --mods-dir "D:/666/PrismLauncher-Windows-MinGW-w64-Portable-11.1.1/instances/26.3/minecraft/mods" --side client
+python3 client/tools/verify_mod_compatibility.py --mods-dir "D:/666/PrismLauncher-20261225/instances/26.3/minecraft/mods" --side client
 
 # 校验服务端工业服与互通服模组目录
 python3 client/tools/verify_mod_compatibility.py --mods-dir "D:/666/mc_edge_server_deploy/releases/fabric_26.3/mods" --side server
@@ -278,7 +278,7 @@ python3 client/tools/verify_mod_compatibility.py --mods-dir "D:/666/mc_edge_serv
 
 ```bash
 python3 client/tools/generate_servers_dat.py \
-  --out "D:/666/PrismLauncher-Windows-MinGW-w64-Portable-11.1.1/instances/26.3/minecraft/servers.dat"
+  --out "D:/666/PrismLauncher-20261225/instances/26.3/minecraft/servers.dat"
 ```
 
 默认按生产规范生成 5 条高可用线路：**#1 樱花穿透首选 -> #2 阿里云 BGP 次选 -> #3 樱花异地备选 -> #4 家庭公网 IPv6 直连 -> #5 Tailscale 运维内网**。
@@ -309,7 +309,7 @@ python3 client/tools/generate_servers_dat.py \
 当有全新朋友加入、需要一份开箱即用的完整整合包 ZIP 时，在本地整合包目录运行：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "D:\666\PrismLauncher-Windows-MinGW-w64-Portable-11.1.1\pack_for_friends.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "D:\666\PrismLauncher-20261225\pack_for_friends.ps1"
 ```
 
 打包脚本会自动执行三项隐私与可用性固化：
@@ -356,3 +356,46 @@ git status
 
 4. **现象：手机基岩版 `26.x` 能刷出服务器人数延迟，但点击进服卡在「正在连接」超时**
    - **根因**：现代基岩版默认升级为 `NetherNet (WebRTC)` 传输，除了 `19132/udp` 媒体端口外，还必须放行并穿透 **`19132/tcp` 信令端口**，且 `Geyser-Velocity/config.yml` 的 `advertise-addresses` 必须包含当前外网入口的 `域名或IP:UDP端口`。
+
+---
+
+## 第九章：2026.12.25 生产级核心深化（模组指令树零拷贝透传、国内皮肤、关键文件强校验与无侵入运行时热注入）
+
+### 9.1 Velocity 模组自定义 Brigadier 指令树零拷贝透传原理（彻底解决进 `industrial` 秒回退 `crossplay`）
+
+- **故障根因定位**：Minecraft `26.3` 进入 `PLAY` 阶段的首个数据包批中，后端 `industrial` 会下发 `ClientboundCommandsPacket`（Velocity 内部映射为 `AvailableCommandsPacket`）。Velocity 原生 `ArgumentPropertyRegistry` 仅认识原版 Brigadier 参数类型，遇到 `Create`、`CC: Tweaked`、`Easy NPC` 注册的自定义模组 `ArgumentType` 时立即抛出 `QuietRuntimeException: A packet did not decode successfully (invalid data)`。若 `velocity.toml` 开启了 `failover-on-unexpected-server-disconnect = true` 且 `onKicked` 未限制握手阶段，Velocity 就会在玩家刚看到工业服欢迎语 0.1 秒后误将其回退至 `crossplay` 并打印错误的“缺模组降级”提示，输入 `/ind` 也会再次触发同一解码异常。
+- **生产级零拷贝修复方案**：
+  1. `McEdgeTwinRouter.enableModdedPlayPacketRawPassthrough()` 在网关启动时通过反射将 `StateRegistry.PLAY` (`CLIENTBOUND`) `packetIdToSupplier` 中的 `AvailableCommandsPacket`、`ClientboundSoundEntityPacket`、`ClientboundStopSoundPacket`、`ClientboundPostEffectsPacket` 解码构造器移除，使 `MinecraftDecoder.tryDecode` 自动走 `packet == null` 零拷贝原样 `ByteBuf` 直通分支（无需依赖停更在旧版本的 `CrossStitch`）；
+  2. 双后端部署仅 2KB 的纯服务端桥接模组 `mc-edge-proxycmds-26.3.jar`（源码位于 `server/velocity/proxycmds-src/`），原生向后端指令树注入 `/hub`、`/crossplay`、`/hutu`、`/ind`、`/industrial`、`/gongye`、`/twin`、`/cluster` 节点，客户端享受完整语法高亮与 Tab 自动补全，实际执行仍由前端 Velocity 网关零延迟拦截处理；
+  3. `velocity.toml` 强制设定 `failover-on-unexpected-server-disconnect = false`，且 `McEdgeTwinRouter.onKicked` 严格校验 `if (!event.kickedDuringServerConnect()) return;`，确保只有真正的握手期缺核心注册表模组才会触发无感降级。
+
+### 9.2 中国大陆网络环境双端免代理皮肤加载方案（`CustomSkinLoader` + `FabricTailor`）
+
+1. **客户端 (`CustomSkinLoader_Universal-15.2.jar` + `instances/26.3/minecraft/CustomSkinLoader/CustomSkinLoader.json`)**：
+   - 第一顺位直连国内高速 **LittleSkin Yggdrasil/CSL CDN (`https://littleskin.cn/csl/`)**（国内实测 ~200ms 免代理直通）；
+   - 第二至四顺位自动回退 `Mojang` 官方 API、`ElyBy` 与 `LocalSkin` 本地离线皮肤目录。
+2. **双服务端 (`fabrictailor-2.11.0.jar`)**：
+   - 同时安装于 `industrial` 与 `crossplay`，并向 `LuckPerms` `default` 默认组授予 `fabrictailor.command.skin`、`fabrictailor.set_skin`、`fabrictailor.set_skin_vanilla`；
+   - 任何正版或离线玩家进服后均可直接输入 `/skin set <正版玩家名>` 或 `/skin set URL <国内图床PNG直链>` 实时换肤并向全服所有在线玩家同步广播。
+
+### 9.3 `critical` / `optional` 双层模组容忍度与无侵入运行时关键模组临时热注入
+
+WebOps `mc_webops_ext_20261221.py` 在生成签名清单 `manifest.json` 时，自动将所有客户端托管文件划分为两级：
+- **`critical`（24 项关键核心基线）**：包含 `industrial` 服务端要求强制注册表/网络通道同步的 21 个核心工业与前置模组 + `mmc-pack.json` + `servers.dat` + `CustomSkinLoader.json`；
+- **`optional`（24 项可选体验增强）**：包含客户端光影/渲染加速/小地图/输入法/自动钓鱼，以及服务端允许客户端缺省的 `REI`、`Jade`、`AppleSkin`、`OPAC`、`Simple Voice Chat` 等。**缺少或修改任意 `optional` 文件的残缺客户端依然可 100% 直连进入 `industrial` 重工业主服！**
+
+针对**缺少 `critical` 关键文件、且未主动运行热更新脚本**直接启动游戏的残缺客户端：
+- `instances/26.3/instance.cfg` 挂载了：
+  - `PreLaunchCommand`: `updater/ephemeral_launch_guard.ps1`
+  - `PostExitCommand`: `updater/ephemeral_cleanup.ps1`
+  - `JvmArgs`: `-Dfabric.addMods=@../ephemeral_runtime_mods.txt`
+- **工作流**：点击「启动」瞬间，`ephemeral_launch_guard.ps1` 静默校验本地 `critical` 集合；若发现缺失或旧版本不兼容的关键模组，仅将其拉取至外部隔离缓存 `updater/ephemeral_blob_cache/` 并把路径写入 `instances/26.3/ephemeral_runtime_mods.txt`（若本地存在低版本同 `mod_id` 冲突包，仅在游戏运行期间临时移入 `ephemeral_parked/` 并在退出游戏瞬间由 `ephemeral_cleanup.ps1` 原路归位）。**全程不向 `instances/26.3/minecraft/mods/` 永久写入任何新文件，100% 保护玩家原有本地环境！**
+
+### 9.4 久未更新 / 重度残缺旧整合包的 24/24 关键文件强校验精准收敛（`sync_client_updates.ps1`）
+
+当玩家主动双击根目录 `【一键同步服务器最新模组与配置】在线热更新.bat` 时，更新引擎执行五步确定性基线收敛：
+1. **损坏包扫描**：自动检测 `mods/*.jar` 中 ZIP 头损坏或无法读取 `fabric.mod.json` 的半截残损文件并移入 `updater/archived_mods/<时间戳>/`；
+2. **跨文件名同 `mod_id` 旧版本去重**：解析全部本地 JAR 内置 `fabric.mod.json` 的 `id`，精准淘汰文件名不同但 `mod_id` 相同的历史旧版模组（彻底杜绝 Fabric Loader 双版本冲突崩溃）；
+3. **远古未追踪残留模组归档**：清理不在当前发行清单内且非个人配置的历史废弃模组 JAR；
+4. **全量增量拉取与核心配置校准**：通过三通道 + 主备双 RSA-2048 验签同步全部 48 项核心与体验文件（含 `mmc-pack.json`、`servers.dat`、`CustomSkinLoader.json`）；
+5. **终态 24/24 SHA-256 门禁**：逐一复核全部 24 项 `critical` 关键核心文件磁盘 SHA-256，达标 100% 方输出升级成功。

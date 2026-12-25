@@ -1,0 +1,39 @@
+{
+  "version": "15.2",
+  "buildNumber": 0,
+  "enable": true,
+  "enableDynamicSkull": true,
+  "enableTransparentSkin": true,
+  "forceLoadAllTextures": false,
+  "enableCape": true,
+  "threadPoolSize": 4,
+  "enableLocalProfileCache": true,
+  "cacheExpiry": 30,
+  "forceUpdateSkull": false,
+  "forceDisableCache": false,
+  "loadlist": [
+    {
+      "name": "LittleSkin",
+      "type": "CustomSkinAPI",
+      "root": "https://littleskin.cn/csl/"
+    },
+    {
+      "name": "Mojang",
+      "type": "MojangAPI",
+      "apiRoot": "https://api.mojang.com/",
+      "sessionRoot": "https://sessionserver.mojang.com/"
+    },
+    {
+      "name": "ElyBy",
+      "type": "ElyByAPI"
+    },
+    {
+      "name": "LocalSkin",
+      "type": "Legacy",
+      "checkPNG": false,
+      "skin": "LocalSkin/skins/{USERNAME}.png",
+      "model": "auto",
+      "cape": "LocalSkin/capes/{USERNAME}.png"
+    }
+  ]
+}

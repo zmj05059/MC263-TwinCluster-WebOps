@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "mcedge_proxycmds",
+  "version": "2026.12.22",
+  "name": "MC Edge Proxy Command Tab-Complete Stubs",
+  "description": "Server-only Brigadier command tree stubs for Velocity /hub, /ind, and /twin commands.",
+  "authors": [
+    "MCEdge"
+  ],
+  "license": "MIT",
+  "environment": "server",
+  "entrypoints": {
+    "server": [
+      "me.mjiang.proxycmds.McEdgeProxyCommandsMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": ">=26.1",
+    "fabric-command-api-v2": "*"
+  }
+}

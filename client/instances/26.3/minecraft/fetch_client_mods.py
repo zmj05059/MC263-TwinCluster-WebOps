@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministically download and SHA-256 verify all 42 PC Client mods for Minecraft 26.3."""
+"""Deterministically download and SHA-256 verify all 43 PC Client mods for Minecraft 26.3."""
 import hashlib, json, pathlib, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
