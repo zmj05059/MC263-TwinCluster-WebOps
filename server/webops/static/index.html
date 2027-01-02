@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>MC Edge WebOps 运维中心 2026.12.21</title>
+<title>MC Edge WebOps 运维中心 2027.01.02</title>
 <style>
   :root {
     --bg: #0f172a; --panel: #1e293b; --panel2: #273449; --border: #334155;
@@ -182,6 +182,23 @@
   .tree-branch { color: #64748b; font-family: Consolas, monospace; margin-right: 6px; }
   .seed-tag { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 11.5px; font-family: Consolas, monospace; background: rgba(56,189,248,.14); color: #7dd3fc; border: 1px solid rgba(56,189,248,.3); }
   .preset-banner { margin-top: 6px; padding: 8px 10px; border-radius: 7px; background: #0b1220; border: 1px solid rgba(56,189,248,.28); color: #bae6fd; font-size: 12px; line-height: 1.5; }
+  .route-pill.players-pill { border-color: rgba(56,189,248,.55); background: rgba(14,116,144,.22); color: #e0f2fe; cursor: pointer; font-weight: 600; }
+  .route-pill.players-pill:hover { background: rgba(14,116,144,.36); }
+  .players-chip-toggle { cursor: pointer; transition: border-color .15s, background .15s; user-select: none; }
+  .players-chip-toggle:hover { border-color: var(--accent); background: rgba(56,189,248,.10); }
+  .players-subdrawer { grid-column: 1 / -1; background: #080f1d; border: 1px dashed rgba(56,189,248,.38); border-radius: 7px; padding: 8px 9px; font-size: 11.5px; }
+  .players-subrow { padding: 5px 0; border-bottom: 1px solid rgba(51,65,85,.45); }
+  .players-subrow:last-child { border-bottom: none; padding-bottom: 0; }
+  .p-tag { display: inline-block; padding: 1px 6px; margin: 2px 3px 0 0; border-radius: 4px; background: rgba(56,189,248,.15); border: 1px solid rgba(56,189,248,.3); color: #bae6fd; font-family: Consolas, monospace; font-size: 11px; }
+  .srv-world-card { border-top: 3px solid var(--accent); background: linear-gradient(180deg, rgba(14,116,144,0.12), rgba(30,41,59,0.96)); }
+  .srv-world-card.cross { border-top-color: #c084fc; background: linear-gradient(180deg, rgba(126,34,206,0.13), rgba(30,41,59,0.96)); }
+  .quick-pill { padding: 3px 8px; border-radius: 999px; font-size: 11.5px; border: 1px solid rgba(56,189,248,.35); background: rgba(56,189,248,.1); color: #bae6fd; cursor: pointer; }
+  .quick-pill:hover { background: rgba(56,189,248,.22); }
+  details.bak-collapse > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; color: #cbd5e1; padding: 4px 2px; user-select: none; }
+  details.bak-collapse > summary::-webkit-details-marker { display: none; }
+  .bak-tree-grp { margin-top: 8px; border: 1px solid rgba(51,65,85,.7); border-radius: 7px; background: #0b1220; overflow: hidden; }
+  .bak-tree-hdr { padding: 6px 10px; background: rgba(30,41,59,.85); font-size: 12px; font-weight: 700; color: #93c5fd; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+  .bak-tree-item { padding: 6px 10px 6px 22px; border-top: 1px solid rgba(51,65,85,.45); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -219,13 +236,24 @@
           <span>运行状态</span>
           <span class="badge" id="hdrState">检测中</span>
         </div>
-        <div class="status-chip">
-          <small>在线玩家</small>
-          <b id="hdrPlayers">0 / 10</b>
+        <div class="status-chip full players-chip-toggle" onclick="togglePlayersRosterDrawer()" title="点击展开或收起各子服实时在线玩家缩放栏">
+          <div>
+            <small>在线玩家 & 人数占比 (点击展开各子服名单)</small>
+            <b id="hdrPlayers">0 / 20 (0%)</b>
+          </div>
+          <span id="hdrPlayersArrow" style="color:var(--accent);font-weight:700;font-size:12px;">▶ 展开</span>
+        </div>
+        <div id="drawerPlayersSubPanel" class="players-subdrawer hidden">
+          <div class="players-subrow" id="drawerIndPlayersBox">⚙️ 工业核电主服: 0 / 10 (0%)</div>
+          <div class="players-subrow" id="drawerCrsPlayersBox">📱💻 互通共生服: 0 / 10 (0%)</div>
         </div>
         <div class="status-chip">
-          <small>当前地图</small>
+          <small>工业主服地图</small>
           <b id="hdrWorld">-</b>
+        </div>
+        <div class="status-chip">
+          <small>互通共生服地图</small>
+          <b id="hdrCrossWorld">-</b>
         </div>
         <div class="status-chip">
           <small>运行核心</small>
@@ -262,11 +290,11 @@
 
     <div class="drawer-sec" style="border-bottom:none;">
       <div class="drawer-sec-title">低频遥测采样与会话</div>
-      <select id="pollIntervalSel" style="margin-bottom:8px;" onchange="updateTelemetryTimer()" title="硬件遥测低频采样间隔">
-        <option value="15000" selected>硬件采样: 每 15 秒</option>
-        <option value="30000">硬件采样: 每 30 秒</option>
-        <option value="60000">硬件采样: 每 60 秒</option>
-        <option value="0">硬件采样: 仅手动刷新</option>
+      <select id="pollIntervalSel" style="margin-bottom:8px;" onchange="updateTelemetryTimer()" title="遥测、多线延迟与在线人数同频采样间隔">
+        <option value="20000" selected>同频采样: 每 20 秒 (推荐)</option>
+        <option value="30000">同频采样: 每 30 秒</option>
+        <option value="60000">同频采样: 每 60 秒</option>
+        <option value="0">同频采样: 仅手动刷新</option>
       </select>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
         <button class="btn btn-ghost" onclick="refreshTelemetry(true)">🔄 立即刷新</button>
@@ -443,16 +471,60 @@
       <div id="hotOut" class="out-box">热操作执行回显区...</div>
     </section>
 
-    <!-- TAB 3: SEED WORLD GENERATOR / INDENTED WORLD FAMILY TREE / MULTIWORLD & 3 PORTAL SCENARIOS -->
+    <!-- TAB 3: DUAL-SERVER INDEPENDENT WORLD CARDS / MAP OWNERSHIP POOL / STREAMLINED MODULE B / COLLAPSIBLE BACKUPS / LIVE MAP EDITOR -->
     <section id="tab-worlds" class="hidden">
+      <datalist id="onlinePlayersDatalist"></datalist>
       <div style="margin-bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <span class="badge active" style="font-size:12.5px;padding:4px 10px;">模块 A · 主世界根地图库与在线种子生图</span>
-        <span class="sub">用于新建或切换服务器的主地图根存档（<code>shared/world</code>）以及展开回滚历史版本快照。</span>
+        <span class="badge active" style="font-size:12.5px;padding:4px 10px;">模块 A · 双子服独立地图承载总览 & 「游戏地图归属」智能指派库</span>
+        <span class="sub">工业主服与互通共生服拥有各自独立的地图承载与热备份控制；新建或上传的地图统一进入<b>游戏地图归属</b>池，支持按种子与名称一键归属（<b>相同种子或跨服交叉使用时，自动先热备份原地图再全新生成干净隔离地图</b>）。</span>
       </div>
+
+      <!-- DUAL-SERVER INDEPENDENT WORLD MANAGEMENT CARDS -->
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card srv-world-card">
+          <h3>
+            <span style="color:var(--accent);">⚙️ 工业核电主服 (industrial :25567) 独立地图管理</span>
+            <span class="badge" id="indWorldSrvBadge">检测中</span>
+          </h3>
+          <div class="kv-grid" style="margin-bottom:10px;">
+            <div class="kv-item"><span>当前承载地图 / 归属族</span><b id="indCurWorldTxt">-</b></div>
+            <div class="kv-item"><span>当前地形种子 (Seed)</span><b id="indCurSeedTxt" style="font-family:Consolas,monospace;color:#7dd3fc;">-</b></div>
+            <div class="kv-item"><span>存档体积 / 更新时间</span><b id="indCurSizeTxt">-</b></div>
+            <div class="kv-item"><span>主服实时在线玩家</span><b id="indCurPlayersTxt">0 / 10</b></div>
+          </div>
+          <div class="row-actions">
+            <button class="btn btn-ok" style="padding:6px 11px;font-size:12px;" onclick="backupSingleServerWorld('industrial')">📸 热备份工业服地图</button>
+            <select id="quickAssignIndSel" style="max-width:185px;padding:5px 8px;font-size:12px;"></select>
+            <button class="btn" style="padding:6px 10px;font-size:12px;" onclick="quickAssignFromCard('industrial')">⇄ 切换/指派给主服</button>
+            <button class="btn btn-warn" style="padding:6px 10px;font-size:12px;" onclick="requestSvcConfirm('restart')">↻ 重启工业主服</button>
+          </div>
+        </div>
+
+        <div class="card srv-world-card cross">
+          <h3>
+            <span style="color:#d8b4fe;">📱💻 手机电脑互通共生服 (crossplay :25566) 独立地图管理</span>
+            <span class="badge" id="crsWorldSrvBadge">检测中</span>
+          </h3>
+          <div class="kv-grid" style="margin-bottom:10px;">
+            <div class="kv-item"><span>当前承载地图 / 归属族</span><b id="crsCurWorldTxt">-</b></div>
+            <div class="kv-item"><span>当前地形种子 (Seed)</span><b id="crsCurSeedTxt" style="font-family:Consolas,monospace;color:#d8b4fe;">-</b></div>
+            <div class="kv-item"><span>存档体积 / 更新时间</span><b id="crsCurSizeTxt">-</b></div>
+            <div class="kv-item"><span>互通服实时在线玩家</span><b id="crsCurPlayersTxt">0 / 10</b></div>
+          </div>
+          <div class="row-actions">
+            <button class="btn btn-ok" style="padding:6px 11px;font-size:12px;" onclick="backupSingleServerWorld('crossplay')">📸 热备份互通服地图</button>
+            <select id="quickAssignCrsSel" style="max-width:185px;padding:5px 8px;font-size:12px;"></select>
+            <button class="btn" style="padding:6px 10px;font-size:12px;background:#c084fc;color:#1e1b4b;" onclick="quickAssignFromCard('crossplay')">⇄ 切换/指派给互通服</button>
+            <button class="btn btn-warn" style="padding:6px 10px;font-size:12px;" onclick="clusterSvcConfirm('crossplay','restart','安全保存并重启互通共生服')">↻ 重启互通服</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SEED WORLD CREATOR & ARCHIVE UPLOAD INTO MAP OWNERSHIP POOL -->
       <div class="grid-2" style="margin-bottom:16px;">
         <div class="card">
-          <h3 style="color:var(--ok)">🌱 输入种子在线生成全新游戏地图 (适配 Terralith 2.6.5 + 工业 + 光影)</h3>
-          <div class="sub" style="margin-bottom:10px;">支持直接输入任意数字/英文种子，或从下方精选山水/工业神种库一键填入；同名地图会自动归入同一归属族系并保留旧版本为可展开的历史记录。</div>
+          <h3 style="color:var(--ok)">🌱 输入种子在线创建新游戏地图（入库「游戏地图归属」）</h3>
+          <div class="sub" style="margin-bottom:10px;">支持输入任意种子或一键套用精选山水/工业神种；新创建的地图会登记进下方<b>「游戏地图归属」</b>库，也可选择创建后直接归属启用至工业主服或互通共生服。</div>
           <div class="field">
             <label>✨ 一键套用精选推荐种子（可选，选中后自动填入种子与建议名）</label>
             <select id="seedPresetSel" onchange="applySeedPreset()">
@@ -462,7 +534,7 @@
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
             <div class="field">
-              <label>新地图归属名称（如 山水工业服）</label>
+              <label>新地图名称（如 山水工业服）</label>
               <input type="text" id="newWorldFamily" placeholder="例如: 山水工业服">
             </div>
             <div class="field">
@@ -470,13 +542,13 @@
               <input type="text" id="newWorldSeed" placeholder="例如: 7215514390165603213">
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:10px;">
             <div class="field">
               <label>默认游戏模式</label>
               <select id="newWorldGm">
-                <option value="survival" selected>生存模式 (survival)</option>
-                <option value="creative">创造模式 (creative)</option>
-                <option value="adventure">冒险模式 (adventure)</option>
+                <option value="survival" selected>生存 (survival)</option>
+                <option value="creative">创造 (creative)</option>
+                <option value="adventure">冒险 (adventure)</option>
               </select>
             </div>
             <div class="field">
@@ -488,186 +560,365 @@
                 <option value="peaceful">和平 (peaceful)</option>
               </select>
             </div>
+            <div class="field">
+              <label>创建后归属去向</label>
+              <select id="newWorldTargetSrv">
+                <option value="pool" selected>📥 先存入「游戏地图归属」池 (推荐)</option>
+                <option value="industrial">⚙️ 直接归属并启用至：工业主服</option>
+                <option value="crossplay">📱💻 直接归属并启用至：互通共生服</option>
+              </select>
+            </div>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:4px;">
-            <label style="font-size:12.5px;color:var(--text);cursor:pointer;">
-              <input type="checkbox" id="newWorldActivateChk" checked> 生成后自动留存旧档备份、切换至此新地图并重启开服生图
-            </label>
-            <button class="btn btn-ok" id="btnCreateSeedWorld" onclick="createSeededWorld()">🚀 按此种子创建地图</button>
+          <div style="display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:2px;">
+            <button class="btn btn-ok" id="btnCreateSeedWorld" onclick="createSeededWorld()">🚀 按此种子创建并登记归属</button>
           </div>
           <div id="seedCreateStatus" class="sub" style="margin-top:8px;color:var(--ok);"></div>
         </div>
 
         <div class="card">
-          <h3 style="color:var(--accent)">📤 从笔记本本地上传存档 (.zip / .tar.gz)</h3>
-          <div class="sub" style="margin-bottom:10px;">可直接将单人模式 <code>saves/你的存档</code> 压缩为 <code>.zip</code> 上传（上限 2GB）；后端会自动识别内部 <code>level.dat</code> 层级并归入对应地图族系。</div>
-          <div class="field">
-            <label>入库地图归属名称（英文/中文/下划线均可，留空则使用压缩包名）</label>
-            <input type="text" id="uploadWorldName" placeholder="例如: my_industrial_world">
+          <h3 style="color:var(--accent)">📤 从本地上传地图压缩包 (.zip / .tar.gz) 入库「游戏地图归属」</h3>
+          <div class="sub" style="margin-bottom:10px;">支持将单人模式 <code>saves/存档</code> 打包上传（上限 2GB）；后端自动识别 <code>level.dat</code> 并<b>自动解析提取真实地形种子</b>，统一存入下方<b>游戏地图归属</b>池供双服指派。</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="field">
+              <label>入库地图名称（留空则使用压缩包名）</label>
+              <input type="text" id="uploadWorldName" placeholder="例如: my_custom_world">
+            </div>
+            <div class="field">
+              <label>上传后归属去向</label>
+              <select id="uploadWorldTargetSrv">
+                <option value="pool" selected>📥 先存入「游戏地图归属」池 (推荐)</option>
+                <option value="industrial">⚙️ 上传并归属至：工业主服</option>
+                <option value="crossplay">📱💻 上传并归属至：互通共生服</option>
+              </select>
+            </div>
           </div>
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
-            <input type="file" id="uploadWorldFile" accept=".zip,.gz,.tgz" style="max-width:290px;">
-            <button class="btn" id="btnUploadWorld" onclick="uploadLocalWorld()">⬆ 上传并导入地图库</button>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+            <input type="file" id="uploadWorldFile" accept=".zip,.gz,.tgz" style="max-width:280px;">
+            <button class="btn" id="btnUploadWorld" onclick="uploadLocalWorld()">⬆ 上传并导入地图归属库</button>
           </div>
-          <div id="worldUploadStatus" class="sub" style="margin-top:8px;color:var(--accent);"></div>
-          <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-              <div>
-                <b style="font-size:13px;">📸 快速为当前运行地图固化历史节点</b>
-                <div class="sub">不断线执行 save-all flush 并归入当前地图的缩进历史版本列表</div>
-              </div>
-              <button class="btn btn-ghost" onclick="createBackupFromTab()">+ 立即保存当前地图快照</button>
+          <div id="worldUploadStatus" class="sub" style="margin-top:6px;color:var(--accent);"></div>
+          <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div class="sub">📸 <b>双服快捷保存</b>：不断线执行 <code>save-all flush</code> 并固化进下方地图归属历史树</div>
+            <div class="row-actions">
+              <button class="btn btn-ghost" style="padding:5px 9px;font-size:12px;" onclick="backupSingleServerWorld('industrial')">+ 存工业服快照</button>
+              <button class="btn btn-ghost" style="padding:5px 9px;font-size:12px;" onclick="backupSingleServerWorld('crossplay')">+ 存互通服快照</button>
             </div>
           </div>
         </div>
       </div>
 
+      <!-- MAP OWNERSHIP POOL & MULTI-VERSION HISTORY TREE -->
       <div class="card" style="margin-bottom:16px;">
         <h3>
-          <span>🗂️ 游戏地图归属与多版本历史树（点击任意地图“最近版本”行可展开/折叠该地图已保存的历史版本）</span>
+          <span>🗂️ 游戏地图归属与多版本历史树（所有新建与上传地图均在此汇总 · 按种子与地图名一键归属双服）</span>
           <span class="row-actions">
-            <button class="btn btn-err" style="padding:5px 10px;font-size:12px;" onclick="deleteSelectedWorlds()">🗑 将勾选非运行地图移入机械盘 7 天回收站</button>
-            <button class="btn btn-ghost" style="padding:5px 10px;font-size:12px;" onclick="loadWorldsAndBackups()">🔄 刷新地图树</button>
+            <button class="btn btn-err" style="padding:5px 10px;font-size:12px;" onclick="deleteSelectedWorlds()">🗑 将勾选未承载地图移入机械盘 7 天回收站</button>
+            <button class="btn btn-ghost" style="padding:5px 10px;font-size:12px;" onclick="loadWorldsAndBackups()">🔄 刷新归属树</button>
           </span>
         </h3>
         <div class="sub" style="margin-bottom:10px;">
-          排版说明：主行展示每张地图的<b>最近/当前启用版本</b>，点击主行或右侧「历史版本 (N)」即可<b>向下缩进展开</b>隶属于同一张地图的所有历史分支目录与热/冷时间点快照；<b>当前运行中的地图已强制加锁禁止删除</b>。
+          🛡️ <b>同种子 / 交叉使用防串档机制</b>：点击右侧<b>「👉 归属工业服」</b>或<b>「👉 归属互通服」</b>即可指派；若检测到另一子服正在使用<b>相同种子</b>或该地图曾被另一子服<b>交叉使用</b>，系统将<b>自动先把原地图热备份保存好，再按该种子全新生成干净隔离地图</b>！双服正在承载的地图均已加锁防删。
         </div>
         <table>
           <thead>
             <tr>
-              <th style="width:36px;">选</th>
-              <th>地图归属名称 / 缩进历史版本明细</th>
-              <th style="width:155px;">更新时间</th>
-              <th style="width:95px;">体积</th>
-              <th style="width:150px;">状态 / 类型</th>
-              <th style="width:270px;">操作</th>
+              <th style="width:34px;">选</th>
+              <th>地图名称 / 种子 / 缩进历史版本明细</th>
+              <th style="width:148px;">更新时间</th>
+              <th style="width:86px;">体积</th>
+              <th style="width:165px;">当前归属状态</th>
+              <th style="width:340px;">双服归属指派 & 版本操作</th>
             </tr>
           </thead>
           <tbody id="worldsTbody"></tbody>
         </table>
       </div>
 
-      <!-- MODULE B: CLEARLY SEPARATED MULTIWORLD, 3 PORTAL SCENARIOS & TWIN-SERVER CLUSTER ORCHESTRATOR -->
+      <!-- MODULE B: STREAMLINED MULTIWORLD, 3 PORTAL SCENARIOS & TWIN-SERVER PERMISSIONS -->
       <div class="card" style="margin-bottom:16px;border-left:4px solid #a855f7;background:linear-gradient(180deg, rgba(88,28,135,0.14), rgba(30,41,59,0.95));">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
           <div>
-            <span class="badge" style="background:#581c87;color:#f3e8ff;border:1px solid #a855f7;font-size:12.5px;padding:4px 10px;">模块 B · 主地图运行期多世界、三大传送门场景与双子服权限维护中心</span>
-            <div class="sub" style="margin-top:5px;">功能区分说明：不同于上方替换主地图的「模块 A」，本模块是在<b>主地图已经稳定运行</b>的前提下，在线挂载独立副世界（Multiworld）、登记自定义传送门（Custom Portals）、调配手机基岩版双子服群组及授予四级玩家指令权限（<code>/home</code> <code>/tpa</code> <code>/tp</code> <code>/spawn</code>）。</div>
+            <span class="badge" style="background:#581c87;color:#f3e8ff;border:1px solid #a855f7;font-size:12.5px;padding:4px 10px;">模块 B · 运行中子服挂载副世界、快捷传送门登记与四级玩家授权（精简易用版）</span>
+            <div class="sub" style="margin-top:5px;">在<b>不更换主地图</b>的前提下，点击快捷模板即可向工业服或互通服挂载平坦地皮界/采矿资源界、登记传送门并一键授权玩家。</div>
           </div>
-          <button class="btn btn-ghost" onclick="loadMultiworldOverview()">🔄 刷新多世界与双子服状态</button>
+          <button class="btn btn-ghost" onclick="loadMultiworldOverview()">🔄 刷新群组与副世界</button>
         </div>
 
-        <div class="card" style="margin-bottom:14px;background:var(--panel2);">
-          <h3 style="color:#c084fc;">📱💻 场景三：Velocity 手机基岩版 & 电脑 Java 版双子服群组联动控制</h3>
-          <div id="clusterStatusBox" class="sub" style="margin-bottom:10px;">正在检测双子服群组运行状态...</div>
+        <div class="card" style="margin-bottom:12px;background:var(--panel2);padding:12px;">
+          <div id="clusterStatusBox" class="sub" style="margin-bottom:8px;">正在检测双子服群组运行状态...</div>
           <div class="row-actions">
-            <button class="btn btn-ok" onclick="clusterSvcConfirm('crossplay','start','启动互通共生服')">▶ 启动互通共生服</button>
-            <button class="btn btn-warn" onclick="clusterSvcConfirm('crossplay','restart','安全保存并重启互通共生服')">↻ 重启互通共生服</button>
-            <button class="btn btn-err" onclick="clusterSvcConfirm('crossplay','stop','安全保存并停止互通共生服')">■ 停止互通共生服</button>
-            <button class="btn btn-ghost" onclick="clusterSvcConfirm('velocity','restart','重启 Velocity 跨端总网关')">↻ 重启 Velocity 网关</button>
-            <button class="btn btn-ghost" onclick="runMwAction({op:'sync_whitelist'}, '双服白名单已同步重载')">🔗 一键同步主服白名单至互通服</button>
+            <button class="btn btn-ok" style="padding:5px 10px;font-size:12px;" onclick="clusterSvcConfirm('crossplay','start','启动互通共生服')">▶ 启动互通服</button>
+            <button class="btn btn-warn" style="padding:5px 10px;font-size:12px;" onclick="clusterSvcConfirm('crossplay','restart','安全保存并重启互通共生服')">↻ 重启互通服</button>
+            <button class="btn btn-err" style="padding:5px 10px;font-size:12px;" onclick="clusterSvcConfirm('crossplay','stop','安全保存并停止互通共生服')">■ 停止互通服</button>
+            <button class="btn btn-ghost" style="padding:5px 10px;font-size:12px;" onclick="clusterSvcConfirm('velocity','restart','重启 Velocity 跨端总网关')">↻ 重启 Velocity 网关</button>
+            <button class="btn btn-ghost" style="padding:5px 10px;font-size:12px;" onclick="runMwAction({op:'sync_whitelist'}, '双服白名单已同步重载')">🔗 同步双服白名单</button>
           </div>
         </div>
 
         <div class="grid-2">
-          <div class="card" style="background:var(--panel2);">
-            <h3 style="color:#38bdf8;">🌍 场景一：在线挂载独立地图文件子世界 (Multiworld 引擎)</h3>
-            <div class="sub" style="margin-bottom:10px;">无需停服换图，直接在当前运行服务端内创建/挂载平坦地皮商业界或可定期刷新的采矿资源界。</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-              <div class="field">
-                <label>子世界英文 ID（如 shop_plots / mine_world）</label>
-                <input type="text" id="mwNewName" placeholder="例如: shop_plots">
-              </div>
-              <div class="field">
-                <label>挂载到哪个子服</label>
-                <select id="mwTargetSrv">
-                  <option value="industrial">工业核电主服 (industrial)</option>
-                  <option value="crossplay">手机电脑互通共生服 (crossplay)</option>
-                </select>
-              </div>
+          <div class="card" style="background:var(--panel2);padding:13px;">
+            <h3 style="color:#38bdf8;">🌍 场景一：挂载独立副世界 (保留子服选择 + 一键模板)</h3>
+            <div class="row-actions" style="margin-bottom:8px;">
+              <span class="sub">一键模板:</span>
+              <span class="quick-pill" onclick="fillMwTemplate('shop_plots','FLAT','平坦商业街地皮世界')">🏪 商业地皮界</span>
+              <span class="quick-pill" onclick="fillMwTemplate('resource_mine','NORMAL','可定期重置采矿资源界')">⛏️ 采矿资源界</span>
+              <span class="quick-pill" onclick="fillMwTemplate('creative_lab','FLAT','红石与机械创造试验界')">🎨 创造试验界</span>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-              <div class="field">
-                <label>地形生成器类型</label>
-                <select id="mwGenType">
-                  <option value="FLAT">平坦商业地皮/创造界 (FLAT)</option>
-                  <option value="NORMAL" selected>标准/Terralith 资源探险界 (NORMAL)</option>
-                </select>
-              </div>
-              <div class="field">
-                <label>可选种子 / 用途备注</label>
-                <input type="text" id="mwNewDesc" placeholder="例如: 主城商业街地皮世界">
-              </div>
+            <div style="display:grid;grid-template-columns:1fr 1.1fr;gap:8px;margin-bottom:8px;">
+              <input type="text" id="mwNewName" placeholder="副世界英文ID (如 shop_plots)">
+              <select id="mwTargetSrv" title="挂载到哪个子服">
+                <option value="industrial">挂载至：⚙️ 工业核电主服</option>
+                <option value="crossplay">挂载至：📱💻 手机电脑互通服</option>
+              </select>
             </div>
-            <button class="btn btn-ok" onclick="createMwSubworld()">+ 在线创建并挂载独立子世界</button>
-            <div style="margin-top:12px;max-height:210px;overflow:auto;">
+            <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center;">
+              <select id="mwGenType">
+                <option value="FLAT">平坦地皮 (FLAT)</option>
+                <option value="NORMAL" selected>标准地形 (NORMAL)</option>
+              </select>
+              <input type="text" id="mwNewDesc" placeholder="备注说明 (可选)">
+              <button class="btn btn-ok" style="white-space:nowrap;" onclick="createMwSubworld()">+ 挂载副世界</button>
+            </div>
+            <div style="margin-top:10px;max-height:175px;overflow:auto;">
               <table>
-                <thead><tr><th>子世界 ID</th><th>所属服/类型</th><th>用途说明</th><th>在线传送玩家</th></tr></thead>
+                <thead><tr><th>子世界 ID</th><th>挂载子服</th><th>说明</th><th>操作</th></tr></thead>
                 <tbody id="mwSubworldsTbody"></tbody>
               </table>
             </div>
           </div>
 
-          <div class="card" style="background:var(--panel2);">
-            <h3 style="color:#fbbf24;">⛩️ 场景二：自定义传送门配对台账 & 四级玩家功能指令授权</h3>
-            <div class="sub" style="margin-bottom:8px;">登记游戏内 <code>Custom Portals</code> 门框材质与目标维度配对，并为玩家分配 <code>/home</code> <code>/tpa</code> <code>/tp</code> <code>/spawn</code> 四级指令权限。</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-              <input type="text" id="portalRuleName" placeholder="传送门名称 (如: 冒险副本大厅门)">
-              <input type="text" id="portalFrameBlk" placeholder="门框材质与符文 (如: 哭泣黑曜石+紫符文)">
+          <div class="card" style="background:var(--panel2);padding:13px;">
+            <h3 style="color:#fbbf24;">⛩️ 场景二：传送门快捷台账 & 四级玩家权限一键授予</h3>
+            <div class="row-actions" style="margin-bottom:6px;">
+              <span class="sub">快捷门模板:</span>
+              <span class="quick-pill" onclick="fillPortalTemplate('跨服互通主城门','海晶石砖+青符文 (/hub & /ind)','crossplay (手机电脑互通服)')">⛩️ 跨服海晶石门</span>
+              <span class="quick-pill" onclick="fillPortalTemplate('采矿资源副世界门','哭泣黑曜石+紫符文','multiworld:resource_mine')">⛏️ 矿界黑曜石门</span>
+              <span class="quick-pill" onclick="fillPortalTemplate('商业街地皮传送门','金块门框+黄符文','multiworld:shop_plots')">🏪 商业街金块门</span>
             </div>
-            <div style="display:flex;gap:8px;margin-top:8px;margin-bottom:10px;">
-              <input type="text" id="portalTargetTxt" placeholder="目标世界或地标 (如: multiworld:mine_world)">
-              <button class="btn" style="white-space:nowrap;" onclick="addPortalScenarioRule()">+ 登记传送门</button>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px;margin-bottom:8px;">
+              <input type="text" id="portalRuleName" placeholder="传送门名称">
+              <input type="text" id="portalFrameBlk" placeholder="门框材质/符文">
+              <input type="text" id="portalTargetTxt" placeholder="目标世界/地标">
+              <button class="btn" style="white-space:nowrap;padding:7px 10px;" onclick="addPortalScenarioRule()">+ 登记</button>
             </div>
-            <div style="max-height:135px;overflow:auto;margin-bottom:12px;">
+            <div style="max-height:115px;overflow:auto;margin-bottom:10px;">
               <table>
-                <thead><tr><th>传送门场景</th><th>门框 / 触发方式</th><th>通往目标</th><th>操作</th></tr></thead>
+                <thead><tr><th>传送门</th><th>触发方式</th><th>目标</th><th></th></tr></thead>
                 <tbody id="portalRulesTbody"></tbody>
               </table>
             </div>
 
-            <div style="border-top:1px solid var(--border);padding-top:10px;">
+            <div style="border-top:1px solid var(--border);padding-top:8px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
-                <b style="font-size:12.5px;color:#fde68a;">🎖️ 四级功能指令权限分配 (双子服同步生效 · 手机玩家带 . 前缀)</b>
-                <button class="btn btn-ghost" style="padding:3px 8px;font-size:11.5px;" onclick="runMwAction({op:'bootstrap_tiers'}, '已初始化双子服四级指令权限组')">⚙ 一键校准四级权限组</button>
+                <b style="font-size:12px;color:#fde68a;">🎖️ 四级权限双服同步授权（支持下拉选在线玩家 · 手机玩家带 . 前缀）</b>
+                <button class="btn btn-ghost" style="padding:2px 7px;font-size:11px;" onclick="runMwAction({op:'bootstrap_tiers'}, '已校准双服四级权限组')">⚙ 校准权限组</button>
               </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <input type="text" id="permPlayerName" placeholder="玩家ID (如 Steve 或手机 .Alex)" style="max-width:190px;">
-                <select id="permTierSel" style="max-width:250px;">
-                  <option value="default">Lv.0 普通玩家 (3家 / tpa / spawn / back / 圈地开店)</option>
-                  <option value="vip">Lv.1 VIP核心好友 (8家 / 随身工作台&末影箱 / 昵称)</option>
-                  <option value="moderator">Lv.2 领地协管员 (免确认 /tp / fly飞行 / Ledger查账)</option>
-                  <option value="admin">Lv.4 服主最高管理员 (/setspawn / setwarp / 回滚 / 多世界)</option>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <input type="text" id="permPlayerName" list="onlinePlayersDatalist" placeholder="玩家名 (如 Steve / .Alex)" style="max-width:175px;">
+                <select id="permTierSel" style="flex:1;min-width:190px;">
+                  <option value="default">Lv.0 普通玩家 (3家/tpa/spawn/圈地开店)</option>
+                  <option value="vip">Lv.1 VIP核心好友 (8家/随身工作台&末影箱)</option>
+                  <option value="moderator">Lv.2 领地协管员 (/tp /fly /Ledger查账)</option>
+                  <option value="admin">Lv.4 服主最高管理员 (全服管理/回滚/多世界)</option>
                 </select>
-                <button class="btn btn-ok" onclick="assignPlayerTier()">授予权限等级</button>
+                <button class="btn btn-ok" onclick="assignPlayerTier()">授权</button>
               </div>
-              <div id="assignedRolesBox" class="sub" style="margin-top:6px;"></div>
+              <div id="assignedRolesBox" class="sub" style="margin-top:5px;"></div>
             </div>
           </div>
         </div>
       </div>
 
-      <div class="card" style="margin-bottom:16px;">
-        <h3>
-          <span>🗑️ 320GB 机械硬盘 7 天自动清理回收站 (<span id="recyclePathTxt">-</span>)</span>
-          <span class="badge" id="hddMountBadge">检测中</span>
-        </h3>
-        <table>
-          <thead><tr><th>原地图名</th><th>移入时间</th><th>自动彻底清除倒计时</th><th>体积</th><th>操作</th></tr></thead>
-          <tbody id="recycleTbody"></tbody>
-        </table>
+      <!-- COMPACT COLLAPSIBLE INDENTED BACKUP ARCHIVE LISTS + 7-DAY HDD RECYCLE BIN -->
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <details class="bak-collapse" id="hotBakDetails">
+            <summary>
+              <span>🔥 全部热备份归档总表 <span class="sub" style="font-weight:normal;">(/home/mcserver/backups · 点击展开缩进折叠列表)</span></span>
+              <span class="badge active" id="hotBakSummaryBadge">0 份</span>
+            </summary>
+            <div class="sub" style="margin:6px 0;">按所属服务器与地图归属族自动分组缩进展示，点击分组标题可单独折叠/展开：</div>
+            <div id="hotBakTreeBox"></div>
+          </details>
+        </div>
+
+        <div class="card">
+          <details class="bak-collapse" id="coldBakDetails">
+            <summary>
+              <span>❄️ Root 隔离冷备份总表 <span class="sub" style="font-weight:normal;">(/root/mc_cold_backups · 点击展开缩进折叠列表)</span></span>
+              <span class="badge warn" id="coldBakSummaryBadge">0 份</span>
+            </summary>
+            <div class="sub" style="margin:6px 0;">Root 权限物理隔离 + 320GB 机械盘双写归档，点击展开查看明细：</div>
+            <div id="coldBakTreeBox"></div>
+          </details>
+        </div>
       </div>
 
-      <div class="grid-2">
-        <div class="card">
-          <h3>🔥 全部热备份归档总表 (/home/mcserver/backups)</h3>
-          <table><thead><tr><th>文件名</th><th>时间</th><th>大小</th><th>操作</th></tr></thead><tbody id="hotBakTbody"></tbody></table>
+      <div class="card" style="margin-bottom:16px;">
+        <details class="bak-collapse">
+          <summary>
+            <span>🗑️ 320GB 机械硬盘 7 天自动清理回收站 (<span id="recyclePathTxt">-</span>)</span>
+            <span><span class="badge" id="recycleCntBadge" style="margin-right:6px;">0 项</span><span class="badge" id="hddMountBadge">检测中</span></span>
+          </summary>
+          <div style="margin-top:8px;">
+            <table>
+              <thead><tr><th>原地图名</th><th>移入时间</th><th>自动彻底清除倒计时</th><th>体积</th><th>操作</th></tr></thead>
+              <tbody id="recycleTbody"></tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+
+      <!-- BOTTOM SECTION: ONLINE RUNNING-MAP LIVE BUILDING & TERRAIN MODIFICATION WORKSHOP -->
+      <div class="card" style="border-left:4px solid var(--ok);background:linear-gradient(180deg, rgba(6,78,59,0.16), rgba(30,41,59,0.96));">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+          <div>
+            <span class="badge active" style="font-size:12.5px;padding:4px 10px;">🏗️ 模块 C · 所运行地图的在线建筑与地形修改工坊 (免停服实时生效)</span>
+            <div class="sub" style="margin-top:5px;">直接对<b>当前正在运行的工业主服或互通共生服地图</b>执行在线生成迎宾广场/平整工业地基/生态玻璃穹顶、区域填充/清平、方块批量替换与结构复制；默认执行前<b>自动创建保护热备份</b>，随时可一键无损回档！</div>
+          </div>
+          <button class="btn btn-ghost" onclick="loadLiveEditWorkshop()">🔄 刷新工坊记录</button>
         </div>
-        <div class="card">
-          <h3>❄️ Root 隔离冷备份总表 (/root/mc_cold_backups)</h3>
-          <table><thead><tr><th>文件名</th><th>时间</th><th>大小</th><th>操作</th></tr></thead><tbody id="coldBakTbody"></tbody></table>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:10px;">
+          <div class="field" style="margin:0;">
+            <label>目标运行中子服</label>
+            <select id="leServerSel">
+              <option value="industrial">⚙️ 工业核电主服 (industrial)</option>
+              <option value="crossplay">📱💻 手机电脑互通共生服 (crossplay)</option>
+            </select>
+          </div>
+          <div class="field" style="margin:0;">
+            <label>作用维度 (Dimension)</label>
+            <select id="leDimSel">
+              <option value="minecraft:overworld">主世界 (minecraft:overworld)</option>
+              <option value="minecraft:the_nether">下界 (minecraft:the_nether)</option>
+              <option value="minecraft:the_end">末地 (minecraft:the_end)</option>
+            </select>
+          </div>
+          <div class="field" style="margin:0;">
+            <label>修改操作模式</label>
+            <select id="leModeSel" onchange="syncLiveEditModeUI()">
+              <option value="preset_structure" selected>🏛️ 一键生成预设建筑 / 厂房平整地基</option>
+              <option value="fill_area">🧱 区域方块填充 / 空心外壳 / 清平空气</option>
+              <option value="replace_blocks">🔄 区域内指定方块批量替换</option>
+              <option value="clone_structure">📋 在线建筑区域复制迁移 (Clone)</option>
+            </select>
+          </div>
+          <div class="field" style="margin:0;">
+            <label>📍 读取在线玩家当前脚下坐标 (免手输)</label>
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="lePlayerName" list="onlinePlayersDatalist" placeholder="在线玩家名">
+              <button class="btn btn-ghost" style="white-space:nowrap;padding:7px 10px;" onclick="fetchLivePlayerPos()">读取坐标</button>
+            </div>
+          </div>
         </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-bottom:10px;">
+          <div class="card" style="background:var(--panel2);padding:11px;">
+            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:6px;" id="leCoord1Label">基准中心坐标 / 起点坐标 (X1, Y1, Z1)</label>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+              <input type="number" id="leX1" value="0" placeholder="X1">
+              <input type="number" id="leY1" value="64" placeholder="Y1 (-64~319)">
+              <input type="number" id="leZ1" value="0" placeholder="Z1">
+            </div>
+          </div>
+
+          <div class="card hidden" id="leCoord2Card" style="background:var(--panel2);padding:11px;">
+            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:6px;">对角终点坐标 (X2, Y2, Z2) · 单次上限 65,536 格</label>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+              <input type="number" id="leX2" value="10" placeholder="X2">
+              <input type="number" id="leY2" value="68" placeholder="Y2 (-64~319)">
+              <input type="number" id="leZ2" value="10" placeholder="Z2">
+            </div>
+          </div>
+
+          <div class="card hidden" id="leCloneDestCard" style="background:var(--panel2);padding:11px;">
+            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:6px;">复制粘贴目标最小角坐标 (DX, DY, DZ)</label>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+              <input type="number" id="leDX" value="20" placeholder="DX">
+              <input type="number" id="leDY" value="64" placeholder="DY">
+              <input type="number" id="leDZ" value="20" placeholder="DZ">
+            </div>
+          </div>
+        </div>
+
+        <!-- Mode-specific options -->
+        <div id="leOptPreset" class="card" style="background:var(--panel2);padding:11px;margin-bottom:10px;">
+          <div style="display:grid;grid-template-columns:minmax(240px,1fr) 2fr;gap:10px;align-items:center;">
+            <div>
+              <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">选择预设建筑 / 基建工程</label>
+              <select id="lePresetSel" onchange="syncLivePresetDesc()"></select>
+            </div>
+            <div id="lePresetDescBox" class="preset-banner" style="margin:0;">自动清平上方障碍并铺设石砖迎宾广场与四角海晶灯柱。</div>
+          </div>
+        </div>
+
+        <div id="leOptFill" class="card hidden" style="background:var(--panel2);padding:11px;margin-bottom:10px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+            <div>
+              <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">填充几何方式</label>
+              <select id="leFillModeSel">
+                <option value="solid" selected>实心填充 (solid)</option>
+                <option value="hollow">中空房间/厂房外壳 (hollow)</option>
+                <option value="outline">仅外表面立体框 (outline)</option>
+                <option value="clear_air">一键清空为空气 (clear_air)</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">常用建筑方块快选</label>
+              <select id="leBlockQuickSel" onchange="document.getElementById('leBlockCustom').value=this.value"></select>
+            </div>
+            <div>
+              <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">方块 ID (可手输原版或模组方块 ID)</label>
+              <input type="text" id="leBlockCustom" value="minecraft:stone_bricks" placeholder="如 minecraft:stone_bricks">
+            </div>
+          </div>
+        </div>
+
+        <div id="leOptReplace" class="card hidden" style="background:var(--panel2);padding:11px;margin-bottom:10px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div>
+              <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">原方块 ID (将被替换掉的方块)</label>
+              <input type="text" id="leFromBlock" value="minecraft:dirt" placeholder="如 minecraft:dirt 或 minecraft:cobblestone">
+            </div>
+            <div>
+              <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">新方块 ID (替换为的目标方块)</label>
+              <input type="text" id="leToBlock" value="minecraft:stone_bricks" placeholder="如 minecraft:stone_bricks">
+            </div>
+          </div>
+        </div>
+
+        <div id="leOptClone" class="card hidden" style="background:var(--panel2);padding:11px;margin-bottom:10px;">
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+            <label style="font-size:12px;color:var(--muted);">复制覆盖模式:</label>
+            <select id="leCloneMode" style="max-width:280px;">
+              <option value="masked" selected>仅复制非空气方块 (masked · 不破坏目标地形)</option>
+              <option value="replace">完整连带空气覆盖 (replace)</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <label style="font-size:12.5px;color:var(--text);cursor:pointer;">
+            <input type="checkbox" id="leAutoBackupChk" checked> 🛡️ 修改前自动为该子服创建不断线热备份快照（强烈建议保持勾选，随时可一键回滚）
+          </label>
+          <button class="btn btn-ok" id="btnRunLiveEdit" onclick="executeLiveWorldEdit()">🚀 立即对运行中地图执行在线修改</button>
+        </div>
+
+        <div id="leResultBox" class="out-box" style="margin-top:10px;">在线地图修改执行回显区（支持区块自动临时加载与安全分片写入）...</div>
+
+        <details class="bak-collapse" style="margin-top:10px;">
+          <summary>
+            <span style="font-size:12.5px;">📜 最近运行地图在线修改审计流水 (<span id="leHistCnt">0</span> 条)</span>
+            <span class="sub" style="font-weight:normal;">点击展开查看历次在线修改坐标与保护快照名</span>
+          </summary>
+          <div style="max-height:190px;overflow:auto;margin-top:6px;">
+            <table>
+              <thead><tr><th>时间</th><th>子服 / 维度</th><th>修改摘要</th><th>指令数</th><th>保护快照</th></tr></thead>
+              <tbody id="leHistoryTbody"></tbody>
+            </table>
+          </div>
+        </details>
       </div>
     </section>
 
@@ -721,9 +972,11 @@
             <label>目标客户端目录类型</label>
             <select id="updTargetSlot" onchange="syncUpdRelPreview()">
               <option value="instances/26.3/minecraft/mods/">客户端模组目录 (instances/26.3/minecraft/mods/)</option>
+              <option value="instances/26.3/minecraft/resourcepacks/">材质与汉化包目录 (instances/26.3/minecraft/resourcepacks/)</option>
               <option value="instances/26.3/minecraft/shaderpacks/">光影包目录 (instances/26.3/minecraft/shaderpacks/)</option>
               <option value="instances/26.3/minecraft/config/">模组配置目录 (instances/26.3/minecraft/config/)</option>
               <option value="instances/26.3/minecraft/">游戏实例根目录 (如 servers.dat)</option>
+              <option value="updater/">客户端热更新与启动守护脚本目录 (updater/)</option>
             </select>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
@@ -973,6 +1226,7 @@ async function doLogout() {
 }
 
 let drawerOpen = false;
+let playersRosterOpen = false;
 let lastTelemetrySummary = { state: "unknown", online: 0, world: "-", release: "-" };
 let pendingSvcAction = null;
 
@@ -987,6 +1241,19 @@ function toggleDrawer(forceVal) {
   document.body.classList.toggle("drawer-pinned", drawerOpen);
 }
 
+function togglePlayersRosterDrawer(forceVal) {
+  playersRosterOpen = (typeof forceVal === "boolean") ? forceVal : !playersRosterOpen;
+  const panel = document.getElementById("drawerPlayersSubPanel");
+  const arr = document.getElementById("hdrPlayersArrow");
+  if (panel) panel.classList.toggle("hidden", !playersRosterOpen);
+  if (arr) arr.textContent = playersRosterOpen ? "▼ 收起" : "▶ 展开";
+}
+
+function openDrawerPlayersRoster() {
+  toggleDrawer(true);
+  togglePlayersRosterDrawer(true);
+}
+
 function switchTab(id, btn) {
   document.querySelectorAll("main > section").forEach(s => s.classList.add("hidden"));
   document.getElementById("tab-" + id).classList.remove("hidden");
@@ -996,38 +1263,82 @@ function switchTab(id, btn) {
   if (window.innerWidth < 1180 && drawerOpen) {
     toggleDrawer(false);
   }
-  if (id === "worlds") { loadWorldsAndBackups(); loadMultiworldOverview(); }
+  if (id === "worlds") { loadWorldsAndBackups(); loadMultiworldOverview(); loadLiveEditWorkshop(); }
   if (id === "updater") loadUpdaterCenter();
   if (id === "mods") loadMods();
   if (id === "vers") loadVersions();
   if (id === "cfg") loadConfigList();
 }
 
+function renderSubserverRosterHtml(icon, title, srvObj) {
+  const st = (srvObj && srvObj.state) || "inactive";
+  const up = (st === "active");
+  const on = (srvObj && srvObj.online) || 0;
+  const mx = (srvObj && srvObj.max) || 10;
+  const pct = (srvObj && srvObj.pct != null) ? srvObj.pct : Math.round(on / Math.max(1, mx) * 1000) / 10;
+  const names = (srvObj && Array.isArray(srvObj.names)) ? srvObj.names : [];
+  const dot = `<i class="r-dot ${up ? 'up' : 'down'}" style="margin-right:4px;"></i>`;
+  const tags = names.length
+    ? `<div style="margin-top:3px;">` + names.map(n => `<span class="p-tag">${n.startsWith('.') ? '📱' : '💻'} ${esc(n)}</span>`).join("") + `</div>`
+    : `<div class="sub" style="font-size:11px;margin-top:2px;">${up ? '当前暂无玩家在线' : '该子服未启动'}</div>`;
+  return `<div style="display:flex;justify-content:space-between;align-items:center;">
+    <span>${dot}<b>${icon} ${esc(title)}</b></span>
+    <span style="font-family:Consolas,monospace;color:#7dd3fc;font-weight:700;">${on}/${mx} (${pct}%)</span>
+  </div>${tags}`;
+}
+
 async function refreshTelemetry(manual = false) {
   try {
     const { data } = await api("/api/telemetry" + (manual ? "?probe=1" : ""));
+    const pl = (data.tunnels && data.tunnels.players) || data.players || {};
+    const totalOn = pl.online || 0;
+    const totalMax = pl.max || 20;
+    const totalPct = (pl.pct != null) ? pl.pct : (Math.round(totalOn / Math.max(1, totalMax) * 1000) / 10);
+    const indPl = pl.industrial || { online: 0, max: 10, pct: 0, names: [], state: data.service_state };
+    const crsPl = pl.crossplay || { online: 0, max: 10, pct: 0, names: [], state: data.crossplay_state || "unknown" };
+
     lastTelemetrySummary = {
       state: data.service_state,
-      online: (data.players && data.players.online) || 0,
+      online: totalOn,
       world: data.active_world || "-",
       release: data.active_release || "-",
     };
     document.getElementById("hdrHost").textContent = data.hostname;
     document.getElementById("hdrRelease").textContent = data.active_release;
     document.getElementById("hdrWorld").textContent = data.active_world;
+    const crsWorldEl = document.getElementById("hdrCrossWorld");
+    if (crsWorldEl) crsWorldEl.textContent = data.crossplay_world || "-";
 
     const isUp = (data.service_state === "active");
     const stEl = document.getElementById("hdrState");
-    stEl.textContent = isUp ? "运行中" : ("已停止 (" + data.service_state + ")");
+    stEl.textContent = isUp ? "工业服运行中" : ("已停止 (" + data.service_state + ")");
     stEl.className = "badge " + (isUp ? "active" : "inactive");
-    document.getElementById("hdrPlayers").textContent = `${data.players.online} / ${data.players.max || 10}`;
+    document.getElementById("hdrPlayers").textContent = `${totalOn} / ${totalMax} (${totalPct}%)`;
+
+    const indBox = document.getElementById("drawerIndPlayersBox");
+    const crsBox = document.getElementById("drawerCrsPlayersBox");
+    if (indBox) indBox.innerHTML = renderSubserverRosterHtml("⚙️", "工业核电主服", indPl);
+    if (crsBox) crsBox.innerHTML = renderSubserverRosterHtml("📱💻", "互通共生服", crsPl);
+
+    // Populate onlinePlayersDatalist for quick selection across tabs
+    const dl = document.getElementById("onlinePlayersDatalist");
+    if (dl) {
+      const rawAll = [...(indPl.names || []), ...(crsPl.names || [])];
+      const uniq = Array.from(new Set(rawAll));
+      dl.innerHTML = uniq.map(n => `<option value="${esc(n)}"></option>`).join("");
+    }
 
     const topDot = document.getElementById("topSvcDot");
     if (topDot) topDot.className = "svc-dot " + (isUp ? "up" : "down");
 
     const stripEl = document.getElementById("topRouteStrip");
     if (stripEl && data.tunnels && Array.isArray(data.tunnels.routes)) {
-      stripEl.innerHTML = data.tunnels.routes.map(r => {
+      const playerPillHtml = `<span class="route-pill players-pill" onclick="openDrawerPlayersRoster()" title="与多线延迟同频采样 (${esc(pl.sampled_at || '-')}) | 点击展开左侧各子服实时在线玩家名单">
+        <span>👥 在线</span>
+        <span class="r-ms">${totalOn}/${totalMax}</span>
+        <span class="r-avg">(${totalPct}% · 工业${indPl.online || 0}|互通${crsPl.online || 0})</span>
+      </span>`;
+      const routePillsHtml = data.tunnels.routes.map(r => {
         const up = !!r.up;
         const msPart = (r.current_ms != null)
           ? `<span class="r-ms">${r.current_ms}ms</span>` + (r.avg_ms != null ? `<span class="r-avg">/均${r.avg_ms}ms</span>` : "")
@@ -1038,6 +1349,7 @@ async function refreshTelemetry(manual = false) {
           ${msPart}
         </span>`;
       }).join("");
+      stripEl.innerHTML = playerPillHtml + routePillsHtml;
     }
 
     // CPU Temp Card
@@ -1127,9 +1439,7 @@ async function pollLogs() {
       if (document.getElementById("autoScrollChk").checked) box.scrollTop = box.scrollHeight;
     }
     logOffset = res.next_offset;
-  } catch (e) {
-    if (manual) showToast("刷新失败: " + e.message, true);
-  }
+  } catch (_) {}
 }
 
 function clearConsoleView() { document.getElementById("consoleBox").innerHTML = ""; }
@@ -1220,12 +1530,16 @@ async function runHot(op, customArg="") {
   }
 }
 
-/* -------- Seed Generator, Indented World Family History Tree, Upload & 7-Day HDD Recycle -------- */
+/* -------- Dual-Server Independent World Management, Map Ownership Pool, Collapsible Backups & Live Editor -------- */
 let expandedFamilies = {};
+let expandedBakGroups = {};
 let cachedSeedPresets = [];
+let cachedWorldsPayload = null;
+let cachedLivePresets = [];
 
 async function loadWorldsAndBackups() {
   const [{ data: wData }, { data: bData }] = await Promise.all([api("/api/worlds"), api("/api/backups")]);
+  cachedWorldsPayload = wData;
   renderWorldsData(wData);
   renderBackupsData(bData);
 }
@@ -1266,27 +1580,30 @@ async function createSeededWorld() {
   const seed = document.getElementById("newWorldSeed").value.trim();
   const gamemode = document.getElementById("newWorldGm").value;
   const difficulty = document.getElementById("newWorldDiff").value;
-  const activate = document.getElementById("newWorldActivateChk").checked;
+  const target_server = document.getElementById("newWorldTargetSrv").value;
   const st = document.getElementById("seedCreateStatus");
   const btn = document.getElementById("btnCreateSeedWorld");
 
-  if (!name) return showToast("请先输入新地图的归属名称（例如：山水工业服）", true);
-  if (activate && !confirm(`确认按种子【${seed || "随机种子"}】创建地图【${name}】并立即切换重启开服吗？\n系统会自动先为当前旧地图创建保护快照，绝不丢失原有进度！`)) return;
+  if (!name) return showToast("请先输入新地图的名称（例如：山水工业服）", true);
+  const srvNames = { pool: "游戏地图归属待命池", industrial: "工业核电主服", crossplay: "手机电脑互通共生服" };
+  if (target_server !== "pool" && !confirm(`确认按种子【${seed || "随机种子"}】创建地图【${name}】并立即归属启用至【${srvNames[target_server]}】吗？\n系统会自动先为原运行地图创建热备份保护快照（若双服种子相同也会自动隔离纯净生图）！`)) return;
 
   btn.disabled = true;
-  st.textContent = `正在创建种子地图【${name}】${activate ? "并重启服务端按 Terralith 地形生成出生点，请稍候..." : "..."}`;
+  st.textContent = `正在创建种子地图【${name}】并写入${srvNames[target_server]}，请稍候...`;
   try {
     const res = await api("/api/worlds/create_seed", {
       method: "POST",
-      timeoutMs: 60000,
-      json: { name, seed, gamemode, difficulty, activate }
+      timeoutMs: 90000,
+      json: { name, seed, gamemode, difficulty, target_server, activate: target_server !== "pool" }
     });
     const r = res.result;
     expandedFamilies[r.family] = true;
-    st.textContent = `✅ 创建成功：地图【${r.world_name}】(归属: ${r.family}, 种子: ${r.seed || "随机"})${r.activated ? " 已设为当前运行地图并启动生成！" : " 已入库待命。"}`;
+    const ad = r.assign_detail;
+    const regenNote = (ad && ad.clean_regenerated) ? `（触发${ad.trigger_reason}：原地图已热备份并生成纯净地图 ${ad.assigned_world}）` : "";
+    st.textContent = `✅ 创建成功：地图【${r.world_name}】(种子: ${r.seed || "随机"}) 已${r.activated ? ("归属并启动于【" + srvNames[target_server] + "】" + regenNote) : "存入下方「游戏地图归属」池待命"}！`;
     loadWorldsAndBackups();
     refreshTelemetry();
-    showToast(`种子地图 ${r.world_name} 创建完成`);
+    showToast(`种子地图 ${r.world_name} 已入库`);
   } catch (e) {
     st.textContent = "创建失败: " + e.message;
     showToast(e.message, true);
@@ -1308,18 +1625,78 @@ async function saveFamilySnapshot(dirName, famName, ev) {
   if (ev) ev.stopPropagation();
   showToast(`正在为地图【${famName}】保存新历史版本...`);
   try {
-    const res = await api("/api/worlds/save_version", { method: "POST", timeoutMs: 45000, json: { name: dirName } });
+    const res = await api("/api/worlds/save_version", { method: "POST", timeoutMs: 60000, json: { name: dirName } });
     expandedFamilies[famName] = true;
     loadWorldsAndBackups();
     showToast(`已保存历史版本: ${res.result.saved} (${res.result.size_mb} MB)`);
   } catch (e) { showToast(e.message, true); }
 }
 
+function renderOwnershipBadge(w) {
+  const acts = w.active_servers || [];
+  if (acts.includes("industrial") && acts.includes("crossplay")) {
+    return `<span class="badge warn">⚠️ 双服共载 (点右侧隔离)</span>`;
+  }
+  if (acts.includes("industrial")) {
+    return `<span class="badge active">🔒 ⚙️ 工业主服承载中</span>`;
+  }
+  if (acts.includes("crossplay")) {
+    return `<span class="badge" style="background:rgba(168,85,247,.2);color:#e9d5ff;border-color:#a855f7;">🔒 📱 互通服承载中</span>`;
+  }
+  if (w.owner_server === "industrial") {
+    return `<span class="badge">📥 归属池 (曾属工业服)</span>`;
+  }
+  if (w.owner_server === "crossplay") {
+    return `<span class="badge">📥 归属池 (曾属互通服)</span>`;
+  }
+  return `<span class="badge">📥 归属池待命 (未挂载)</span>`;
+}
+
+function renderServerWorldCard(prefix, srvInfo) {
+  if (!srvInfo) return;
+  const up = srvInfo.state === "active";
+  const bEl = document.getElementById(prefix + "WorldSrvBadge");
+  if (bEl) {
+    bEl.textContent = up ? "🟢 运行中" : ("🔴 " + (srvInfo.state || "已停止"));
+    bEl.className = "badge " + (up ? "active" : "inactive");
+  }
+  const wTxt = document.getElementById(prefix + "CurWorldTxt");
+  if (wTxt) wTxt.textContent = `${srvInfo.active_world || "-"} (族: ${srvInfo.family || "-"})`;
+  const sTxt = document.getElementById(prefix + "CurSeedTxt");
+  if (sTxt) sTxt.textContent = srvInfo.seed || "(随机 / 未记录)";
+  const szTxt = document.getElementById(prefix + "CurSizeTxt");
+  if (szTxt) szTxt.textContent = `${srvInfo.size_mb || 0} MB · ${srvInfo.mtime || "-"}`;
+  const pTxt = document.getElementById(prefix + "CurPlayersTxt");
+  if (pTxt) {
+    const on = srvInfo.online || 0;
+    const mx = srvInfo.max || 10;
+    const pct = Math.round(on / Math.max(1, mx) * 1000) / 10;
+    pTxt.textContent = `${on} / ${mx} (${pct}%)` + ((srvInfo.names && srvInfo.names.length) ? ` · ${srvInfo.names.join(", ")}` : "");
+  }
+}
+
 function renderWorldsData(wData) {
   populateSeedPresets(wData.seed_presets || []);
+  const sw = wData.servers_worlds || {};
+  renderServerWorldCard("ind", sw.industrial);
+  renderServerWorldCard("crs", sw.crossplay);
+
+  const allWorlds = wData.worlds || [];
+  ["Ind", "Crs"].forEach(tag => {
+    const sel = document.getElementById("quickAssign" + tag + "Sel");
+    if (!sel) return;
+    const curAct = tag === "Ind" ? wData.active_world : wData.crossplay_active_world;
+    sel.innerHTML = allWorlds.map(w => {
+      const sHint = w.seed ? ` [种:${w.seed.slice(0, 10)}]` : "";
+      return `<option value="${esc(w.name)}" ${w.name === curAct ? "selected" : ""}>${esc(w.name)}${esc(sHint)}</option>`;
+    }).join("");
+  });
+
   document.getElementById("recyclePathTxt").textContent = wData.recycle_path;
+  const rcBadge = document.getElementById("recycleCntBadge");
+  if (rcBadge) rcBadge.textContent = `${(wData.recycled || []).length} 项`;
   const mb = document.getElementById("hddMountBadge");
-  mb.textContent = wData.hdd_mounted ? "🟢 320GB 机械盘已挂载就绪" : "🟡 机械盘未挂载 (暂存本地回退目录)";
+  mb.textContent = wData.hdd_mounted ? "🟢 320GB 机械盘就绪" : "🟡 本地回退目录";
   mb.className = "badge " + (wData.hdd_mounted ? "active" : "warn");
 
   const families = wData.families || [];
@@ -1329,8 +1706,9 @@ function renderWorldsData(wData) {
     const w = f.latest;
     const isExp = !!expandedFamilies[f.family];
     const hCnt = f.history_count || 0;
-    const seedHtml = w.seed ? `<span class="seed-tag" title="地图生成种子">种子: ${esc(w.seed)}</span>` : "";
+    const seedHtml = w.seed ? `<span class="seed-tag" title="地图地形生成种子">种子: ${esc(w.seed)}</span>` : `<span class="sub">(无显式种子)</span>`;
     const dirHint = w.name !== f.family ? `<span class="sub">(${esc(w.name)})</span>` : "";
+    const acts = w.active_servers || [];
 
     htmlRows += `
     <tr class="fam-row" onclick="toggleFamilyHistory('${esc(f.family)}')">
@@ -1341,7 +1719,7 @@ function renderWorldsData(wData) {
         <div class="fam-title">
           <span class="fam-arrow" id="arrow-${esc(f.family)}">${hCnt > 0 ? (isExp ? "▼" : "▶") : "•"}</span>
           <b>📁 ${esc(f.family)}</b>
-          <span class="badge" style="font-size:11px;padding:1px 7px;">最近版本 · ${esc(w.version_label || '当前')}</span>
+          <span class="badge" style="font-size:11px;padding:1px 7px;">${esc(w.version_label || '当前版')}</span>
           ${seedHtml}
           ${dirHint}
         </div>
@@ -1349,11 +1727,13 @@ function renderWorldsData(wData) {
       </td>
       <td class="sub">${esc(w.mtime)}</td>
       <td><b>${w.size_mb} MB</b></td>
-      <td>${w.active ? '<span class="badge active">🔒 当前开启承载中</span>' : '<span class="badge">待命可切换/可删</span>'}</td>
+      <td>${renderOwnershipBadge(w)}</td>
       <td class="row-actions" onclick="event.stopPropagation()">
-        <button class="btn btn-ghost" style="padding:4px 8px;font-size:12px;" onclick="toggleFamilyHistory('${esc(f.family)}')">历史版本 (${hCnt})</button>
-        <button class="btn btn-ghost" style="padding:4px 8px;font-size:12px;" onclick="saveFamilySnapshot('${esc(w.name)}','${esc(f.family)}',event)">📸 存新版本</button>
-        ${w.active ? '' : `<button class="btn" style="padding:4px 9px;font-size:12px;" onclick="switchActiveWorld('${esc(w.name)}')">启用此图</button>`}
+        ${acts.includes("industrial") ? '' : `<button class="btn" style="padding:3px 8px;font-size:11.5px;" onclick="assignWorldToServer('${esc(w.name)}','industrial',false)">👉 归属工业服</button>`}
+        ${acts.includes("crossplay") ? '' : `<button class="btn" style="padding:3px 8px;font-size:11.5px;background:#c084fc;color:#1e1b4b;" onclick="assignWorldToServer('${esc(w.name)}','crossplay',false)">👉 归属互通服</button>`}
+        <button class="btn btn-ghost" style="padding:3px 7px;font-size:11.5px;" title="先热备份原地图，再按此地图种子为指定服务器全新生成干净地图" onclick="promptCleanRegenWorld('${esc(w.name)}','${esc(w.seed || '')}')">🌱 同种重生成</button>
+        <button class="btn btn-ghost" style="padding:3px 7px;font-size:11.5px;" onclick="saveFamilySnapshot('${esc(w.name)}','${esc(f.family)}',event)">📸 存版本</button>
+        <button class="btn btn-ghost" style="padding:3px 7px;font-size:11.5px;" onclick="toggleFamilyHistory('${esc(f.family)}')">历史(${hCnt})</button>
       </td>
     </tr>`;
 
@@ -1361,46 +1741,49 @@ function renderWorldsData(wData) {
       htmlRows += `
       <tr class="hist-row hist-of-${esc(f.family)} ${isExp ? '' : 'hidden'}">
         <td></td>
-        <td colspan="5" class="hist-indent sub"><span class="tree-branch">└─</span>暂无已保存的历史版本（点击上方「📸 存新版本」或在线热备份后将自动在此处缩进归档）</td>
+        <td colspan="5" class="hist-indent sub"><span class="tree-branch">└─</span>暂无历史分支或快照（执行热备份、同种纯净重生或点击「📸 存版本」后自动在此缩进归档）</td>
       </tr>`;
     } else {
       f.history.forEach((h, idx) => {
         const branchSym = (idx === f.history.length - 1) ? "└─" : "├─";
         if (h.kind === "world_dir") {
           const hSeed = h.seed ? `<span class="seed-tag">种子: ${esc(h.seed)}</span>` : "";
+          const hActs = h.active_servers || [];
           htmlRows += `
           <tr class="hist-row hist-of-${esc(f.family)} ${isExp ? '' : 'hidden'}">
             <td>
-              <input type="checkbox" class="world-del-chk" value="${esc(h.name)}" ${h.can_delete ? "" : "disabled"}>
+              <input type="checkbox" class="world-del-chk" value="${esc(h.name)}" ${h.can_delete ? "" : "disabled"} title="${esc(h.lock_reason || '')}">
             </td>
             <td class="hist-indent">
               <span class="tree-branch">${branchSym}</span>
-              <b>🗂️ 历史地图分支: ${esc(h.name)}</b> ${hSeed}
+              <b>🗂️ 地图目录: ${esc(h.name)}</b> ${hSeed}
               ${h.note ? `<span class="sub"> · ${esc(h.note)}</span>` : ""}
             </td>
             <td class="sub">${esc(h.mtime)}</td>
             <td>${h.size_mb} MB</td>
-            <td><span class="badge">${esc(h.tier_cn)}</span></td>
+            <td>${renderOwnershipBadge(h)}</td>
             <td class="row-actions">
-              <button class="btn" style="padding:3px 8px;font-size:12px;" onclick="switchActiveWorld('${esc(h.name)}')">⚡ 切换至此版本</button>
+              ${hActs.includes("industrial") ? '' : `<button class="btn" style="padding:3px 7px;font-size:11.5px;" onclick="assignWorldToServer('${esc(h.name)}','industrial',false)">👉 归属工业服</button>`}
+              ${hActs.includes("crossplay") ? '' : `<button class="btn" style="padding:3px 7px;font-size:11.5px;background:#c084fc;color:#1e1b4b;" onclick="assignWorldToServer('${esc(h.name)}','crossplay',false)">👉 归属互通服</button>`}
             </td>
           </tr>`;
         } else {
           const badgeCls = h.tier === "cold" ? "warn" : "";
+          const srvTag = h.server === "crossplay" ? "互通服" : "工业服";
           htmlRows += `
           <tr class="hist-row hist-of-${esc(f.family)} ${isExp ? '' : 'hidden'}">
             <td></td>
             <td class="hist-indent">
               <span class="tree-branch">${branchSym}</span>
-              <span>🕒 历史归档快照: <code>${esc(h.filename)}</code></span>
+              <span>🕒 [${srvTag}] 归档快照: <code>${esc(h.filename)}</code></span>
             </td>
             <td class="sub">${esc(h.mtime)}</td>
             <td>${h.size_mb} MB</td>
             <td><span class="badge ${badgeCls}">${esc(h.tier_cn)}</span></td>
             <td class="row-actions">
-              ${h.tier === "hot" ? `<button class="btn btn-ghost" style="padding:3px 7px;font-size:12px;" onclick="promoteCold('${esc(h.filename)}')">❄ 冷备</button>` : ""}
-              <a class="btn btn-ghost" style="padding:3px 7px;font-size:12px;text-decoration:none;" href="/api/backups/download?tier=${encodeURIComponent(h.tier)}&filename=${encodeURIComponent(h.filename)}">下载</a>
-              <button class="btn btn-warn" style="padding:3px 8px;font-size:12px;" onclick="restoreBak('${esc(h.tier)}','${esc(h.filename)}')">↩ 回档至此版本</button>
+              ${h.tier === "hot" ? `<button class="btn btn-ghost" style="padding:3px 7px;font-size:11.5px;" onclick="promoteCold('${esc(h.filename)}')">❄ 冷备</button>` : ""}
+              <a class="btn btn-ghost" style="padding:3px 7px;font-size:11.5px;text-decoration:none;" href="/api/backups/download?tier=${encodeURIComponent(h.tier)}&filename=${encodeURIComponent(h.filename)}">下载</a>
+              <button class="btn btn-warn" style="padding:3px 8px;font-size:11.5px;" onclick="restoreBak('${esc(h.tier)}','${esc(h.filename)}')">↩ 回档</button>
             </td>
           </tr>`;
         }
@@ -1416,8 +1799,69 @@ function renderWorldsData(wData) {
       <td class="sub">${esc(r.deleted_time)}</td>
       <td>剩余 <b>${r.remaining_days} 天</b> 后自动彻底清除</td>
       <td>${r.size_mb} MB</td>
-      <td><button class="btn btn-ok" style="padding:4px 9px;font-size:12px;" onclick="restoreRecycledWorld('${esc(r.recycle_id)}')">↩ 恢复回地图库</button></td>
+      <td><button class="btn btn-ok" style="padding:4px 9px;font-size:12px;" onclick="restoreRecycledWorld('${esc(r.recycle_id)}')">↩ 恢复回地图归属库</button></td>
     </tr>`).join("") || `<tr><td colspan="5" class="sub">机械盘回收站为空</td></tr>`;
+}
+
+async function assignWorldToServer(worldName, targetServer, forceCleanRegen = false) {
+  const srvCn = targetServer === "crossplay" ? "手机电脑互通共生服 (crossplay)" : "工业核电主服 (industrial)";
+  const sw = (cachedWorldsPayload && cachedWorldsPayload.servers_worlds) || {};
+  const otherSrv = targetServer === "crossplay" ? "industrial" : "crossplay";
+  const otherInfo = sw[otherSrv] || {};
+  const wObj = ((cachedWorldsPayload && cachedWorldsPayload.worlds) || []).find(x => x.name === worldName) || {};
+
+  const isCross = (wObj.active_on === otherSrv) || (wObj.has_level_dat && wObj.owner_server === otherSrv);
+  const isSameSeed = !!(wObj.seed && otherInfo.seed && String(wObj.seed) === String(otherInfo.seed));
+
+  let promptMsg = `确认将地图【${worldName}】${wObj.seed ? ' (种子: ' + wObj.seed + ')' : ''} 归属并启用至【${srvCn}】吗？\n• 系统将自动先为该服当前地图创建热备份保护快照。`;
+  if (forceCleanRegen || isCross || isSameSeed) {
+    const why = forceCleanRegen ? "手动选择同种纯净重生" : (isCross ? "跨服交叉使用保护" : `检测到与另一子服种子相同 (${wObj.seed})`);
+    promptMsg += `\n• 🛡️ 触发【${why}】：系统会自动先将原地图完整热备份保存，再按该种子为【${srvCn}】全新生成一张干净无串档的隔离地图！`;
+  }
+  if (!confirm(promptMsg)) return;
+
+  showToast(`正在执行地图归属与安全备份切换 (${srvCn})...`);
+  try {
+    const res = await api("/api/worlds/assign", {
+      method: "POST",
+      timeoutMs: 120000,
+      json: { name: worldName, target_server: targetServer, force_clean_regen: forceCleanRegen }
+    });
+    const r = res.result;
+    renderWorldsData(res.data);
+    loadWorldsAndBackups();
+    refreshTelemetry(true);
+    if (r.clean_regenerated) {
+      showToast(`✅ [${r.trigger_reason}] 原图已热备份，已为${srvCn}全新生成干净地图: ${r.assigned_world}`);
+    } else {
+      showToast(`✅ 已将地图 ${r.assigned_world} 归属并启用至 ${srvCn}`);
+    }
+  } catch (e) { showToast(e.message, true); }
+}
+
+function quickAssignFromCard(targetServer) {
+  const selId = targetServer === "crossplay" ? "quickAssignCrsSel" : "quickAssignIndSel";
+  const sel = document.getElementById(selId);
+  if (!sel || !sel.value) return showToast("请先在下拉框选择要归属的地图", true);
+  assignWorldToServer(sel.value, targetServer, false);
+}
+
+function promptCleanRegenWorld(worldName, seedStr) {
+  const choice = prompt(`即将先热备份保护原地图【${worldName}】(${seedStr ? '种子: ' + seedStr : '随机种子'})，并按相同种子全新生成干净地图。\n请输入目标归属子服编号：\n  1 = ⚙️ 工业核电主服 (industrial)\n  2 = 📱💻 手机电脑互通共生服 (crossplay)`, "1");
+  if (!choice) return;
+  const target = choice.trim() === "2" ? "crossplay" : "industrial";
+  assignWorldToServer(worldName, target, true);
+}
+
+async function backupSingleServerWorld(server) {
+  const srvCn = server === "crossplay" ? "手机电脑互通共生服" : "工业核电主服";
+  showToast(`正在为【${srvCn}】执行不断线在线热备份...`);
+  try {
+    const res = await api("/api/worlds/server_backup", { method: "POST", timeoutMs: 90000, json: { server, reason: `manual_${server}` } });
+    renderWorldsData(res.worlds);
+    renderBackupsData(res.backups);
+    showToast(`✅ ${srvCn}热备份完成: ${res.result.filename} (${res.result.size_mb} MB)`);
+  } catch (e) { showToast(e.message, true); }
 }
 
 async function uploadLocalWorld() {
@@ -1425,21 +1869,24 @@ async function uploadLocalWorld() {
   if (!fi.files.length) return showToast("请先选择本地地图压缩包 (.zip 或 .tar.gz)", true);
   const file = fi.files[0];
   const customName = document.getElementById("uploadWorldName").value.trim() || file.name.replace(/\.(zip|tar\.gz|tgz)$/i, "");
+  const targetSrv = document.getElementById("uploadWorldTargetSrv").value;
   const st = document.getElementById("worldUploadStatus");
   const btn = document.getElementById("btnUploadWorld");
   btn.disabled = true;
-  st.textContent = `正在上传 ${file.name} (${(file.size/1048576).toFixed(1)} MB) 并校验 level.dat，请勿关闭页面...`;
+  st.textContent = `正在上传 ${file.name} (${(file.size/1048576).toFixed(1)} MB) 并自动解析 level.dat 种子...`;
   try {
-    const res = await api(`/api/worlds/upload?filename=${encodeURIComponent(file.name)}&name=${encodeURIComponent(customName)}`, {
+    const res = await api(`/api/worlds/upload?filename=${encodeURIComponent(file.name)}&name=${encodeURIComponent(customName)}&target_server=${encodeURIComponent(targetSrv)}`, {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream" },
       body: file
     });
     fi.value = "";
     document.getElementById("uploadWorldName").value = "";
-    st.textContent = `✅ 导入成功：地图【${res.result.world_name}】(${res.result.size_mb} MB) 已入库，可点击右侧“设为当前运行地图”启用！`;
+    const r = res.result;
+    st.textContent = `✅ 导入成功：地图【${r.world_name}】(${r.size_mb} MB${r.seed ? ', 提取种子: ' + r.seed : ''}) 已入库${r.assigned ? '并完成归属启用！' : '至「游戏地图归属」池！'}`;
     renderWorldsData(res.data);
-    showToast("本地地图上传导入成功");
+    loadWorldsAndBackups();
+    showToast("本地地图上传入库成功");
   } catch (e) {
     st.textContent = "上传失败: " + e.message;
     showToast(e.message, true);
@@ -1449,19 +1896,12 @@ async function uploadLocalWorld() {
 }
 
 async function switchActiveWorld(name) {
-  if (!confirm(`确认将服务器切换到地图【${name}】吗？\n若服务器正在运行，将自动保存原地图、停服切换软链并重新开服。`)) return;
-  showToast(`正在切换地图至 ${name} ...`);
-  try {
-    const res = await api("/api/worlds/activate", { method: "POST", json: { name } });
-    renderWorldsData(res.data);
-    refreshTelemetry();
-    showToast(`已切换当前地图为: ${res.result.active_world}`);
-  } catch (e) { showToast(e.message, true); }
+  return assignWorldToServer(name, "industrial", false);
 }
 
 async function deleteSelectedWorlds() {
   const chks = Array.from(document.querySelectorAll(".world-del-chk:checked")).map(c => c.value);
-  if (!chks.length) return showToast("请先在地图列表中勾选要删除的非运行中地图", true);
+  if (!chks.length) return showToast("请先在地图归属列表中勾选要删除的未承载地图", true);
   if (!confirm(`确认将已勾选的 ${chks.length} 个地图（${chks.join(", ")}）移入 320GB 机械盘回收站吗？\n将在 7 天后自动彻底清除，7 天内可随时一键恢复。`)) return;
   try {
     const res = await api("/api/worlds/delete", { method: "POST", json: { names: chks } });
@@ -1478,38 +1918,77 @@ async function restoreRecycledWorld(recycle_id) {
   } catch (e) { showToast(e.message, true); }
 }
 
-function renderBackupsData(data) {
-  document.getElementById("hotBakTbody").innerHTML = data.hot.map(b => `
-    <tr>
-      <td><b>${esc(b.filename)}</b></td>
-      <td class="sub">${esc(b.mtime)}</td>
-      <td>${b.size_mb} MB</td>
-      <td class="row-actions">
-        <button class="btn btn-ghost" style="padding:4px 8px;font-size:12px;" onclick="promoteCold('${esc(b.filename)}')">❄ 归档冷备</button>
-        <a class="btn btn-ghost" style="padding:4px 8px;font-size:12px;text-decoration:none;" href="/api/backups/download?tier=hot&filename=${encodeURIComponent(b.filename)}">下载</a>
-        <button class="btn btn-warn" style="padding:4px 8px;font-size:12px;" onclick="restoreBak('hot','${esc(b.filename)}')">回档还原</button>
-      </td>
-    </tr>`).join("") || `<tr><td colspan="4" class="sub">暂无热备份</td></tr>`;
+function toggleBakGroup(gid) {
+  expandedBakGroups[gid] = !expandedBakGroups[gid];
+  const el = document.getElementById("bakgrp-" + gid);
+  const ar = document.getElementById("bakarr-" + gid);
+  if (el) el.classList.toggle("hidden", !expandedBakGroups[gid]);
+  if (ar) ar.textContent = expandedBakGroups[gid] ? "▼" : "▶";
+}
 
-  document.getElementById("coldBakTbody").innerHTML = data.cold.map(b => `
-    <tr>
-      <td><b>${esc(b.filename)}</b></td>
-      <td class="sub">${esc(b.mtime)}</td>
-      <td>${b.size_mb} MB</td>
-      <td class="row-actions">
-        <a class="btn btn-ghost" style="padding:4px 8px;font-size:12px;text-decoration:none;" href="/api/backups/download?tier=cold&filename=${encodeURIComponent(b.filename)}">下载</a>
-        <button class="btn btn-warn" style="padding:4px 8px;font-size:12px;" onclick="restoreBak('cold','${esc(b.filename)}')">回档还原</button>
-      </td>
-    </tr>`).join("") || `<tr><td colspan="4" class="sub">暂无冷备份</td></tr>`;
+function renderCollapsibleBackupTree(items, tier) {
+  if (!items || !items.length) {
+    return `<div class="sub" style="padding:6px 2px;">暂无${tier === 'hot' ? '热备份' : '冷备份'}归档</div>`;
+  }
+  const groups = {};
+  items.forEach(b => {
+    const srvLbl = b.server === "crossplay" ? "📱 互通共生服" : "⚙️ 工业核电主服";
+    const fam = b.world_family || "默认地图族";
+    const gkey = `${srvLbl} · 📁 ${fam}`;
+    if (!groups[gkey]) groups[gkey] = [];
+    groups[gkey].push(b);
+  });
+
+  return Object.entries(groups).map(([gTitle, list], gIdx) => {
+    const gid = `${tier}_${gIdx}`;
+    if (expandedBakGroups[gid] === undefined) expandedBakGroups[gid] = (gIdx === 0);
+    const isOpen = !!expandedBakGroups[gid];
+    const sumMb = Math.round(list.reduce((a, x) => a + (x.size_mb || 0), 0) * 10) / 10;
+    const rows = list.map((b, idx) => {
+      const sym = (idx === list.length - 1) ? "└─" : "├─";
+      return `<div class="bak-tree-item">
+        <div>
+          <span class="tree-branch">${sym}</span>
+          <code>${esc(b.filename)}</code>
+          <span class="sub"> · ${esc(b.mtime)} · <b>${b.size_mb} MB</b>${b.reason ? ' · ' + esc(b.reason) : ''}</span>
+        </div>
+        <div class="row-actions">
+          ${tier === 'hot' ? `<button class="btn btn-ghost" style="padding:2px 7px;font-size:11.5px;" onclick="promoteCold('${esc(b.filename)}')">❄ 冷备</button>` : ''}
+          <a class="btn btn-ghost" style="padding:2px 7px;font-size:11.5px;text-decoration:none;" href="/api/backups/download?tier=${encodeURIComponent(tier)}&filename=${encodeURIComponent(b.filename)}">下载</a>
+          <button class="btn btn-warn" style="padding:2px 7px;font-size:11.5px;" onclick="restoreBak('${esc(tier)}','${esc(b.filename)}')">↩ 回档</button>
+        </div>
+      </div>`;
+    }).join("");
+
+    return `<div class="bak-tree-grp">
+      <div class="bak-tree-hdr" onclick="toggleBakGroup('${gid}')">
+        <span><span id="bakarr-${gid}" style="display:inline-block;width:14px;">${isOpen ? '▼' : '▶'}</span> ${esc(gTitle)}</span>
+        <span class="sub">${list.length} 份 · 共 ${sumMb} MB</span>
+      </div>
+      <div id="bakgrp-${gid}" class="${isOpen ? '' : 'hidden'}">${rows}</div>
+    </div>`;
+  }).join("");
+}
+
+function renderBackupsData(data) {
+  const hotList = (data && data.hot) || [];
+  const coldList = (data && data.cold) || [];
+  const hotSum = Math.round(hotList.reduce((a, x) => a + (x.size_mb || 0), 0) * 10) / 10;
+  const coldSum = Math.round(coldList.reduce((a, x) => a + (x.size_mb || 0), 0) * 10) / 10;
+
+  const hb = document.getElementById("hotBakSummaryBadge");
+  if (hb) hb.textContent = `${hotList.length} 份 · ${hotSum} MB`;
+  const cb = document.getElementById("coldBakSummaryBadge");
+  if (cb) cb.textContent = `${coldList.length} 份 · ${coldSum} MB`;
+
+  const hBox = document.getElementById("hotBakTreeBox");
+  if (hBox) hBox.innerHTML = renderCollapsibleBackupTree(hotList, "hot");
+  const cBox = document.getElementById("coldBakTreeBox");
+  if (cBox) cBox.innerHTML = renderCollapsibleBackupTree(coldList, "cold");
 }
 
 async function createBackupFromTab() {
-  showToast("正在执行不断线在线热备份...");
-  try {
-    await api("/api/hot", { method: "POST", json: { op: "hot_backup" } });
-    showToast("热备份创建完成");
-    loadWorldsAndBackups();
-  } catch (e) { showToast(e.message, true); }
+  return backupSingleServerWorld("industrial");
 }
 
 async function promoteCold(filename) {
@@ -1766,11 +2245,167 @@ function addPortalScenarioRule() {
   runMwAction({ op: "save_portal_rule", name, frame_block, rune_item: "Custom Portals 传送符文", target }, "已登记传送门规则");
 }
 
+function fillMwTemplate(name, gen, desc) {
+  document.getElementById("mwNewName").value = name;
+  document.getElementById("mwGenType").value = gen;
+  document.getElementById("mwNewDesc").value = desc;
+}
+
+function fillPortalTemplate(name, frame, target) {
+  document.getElementById("portalRuleName").value = name;
+  document.getElementById("portalFrameBlk").value = frame;
+  document.getElementById("portalTargetTxt").value = target;
+}
+
 function assignPlayerTier() {
   const player = document.getElementById("permPlayerName").value.trim();
   const tier = document.getElementById("permTierSel").value;
   if (!player) return showToast("请输入目标玩家名", true);
   runMwAction({ op: "set_player_tier", player, tier }, `已为玩家 ${player} 双服同步授予 ${tier} 等级权限`);
+}
+
+/* -------- 2027.01.02 Module C: Online Running-Map Live Building & Terrain Workshop -------- */
+async function loadLiveEditWorkshop() {
+  try {
+    const { data } = await api("/api/worlds/live_edits");
+    renderLiveEditWorkshop(data);
+  } catch (e) {
+    showToast("加载在线地图修改工坊失败: " + e.message, true);
+  }
+}
+
+function renderLiveEditWorkshop(data) {
+  cachedLivePresets = data.presets || [];
+  const pSel = document.getElementById("lePresetSel");
+  if (pSel && !pSel.options.length && cachedLivePresets.length) {
+    pSel.innerHTML = cachedLivePresets.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+    syncLivePresetDesc();
+  }
+  const bSel = document.getElementById("leBlockQuickSel");
+  if (bSel && !bSel.options.length && Array.isArray(data.blocks)) {
+    bSel.innerHTML = data.blocks.map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("");
+  }
+  const dSel = document.getElementById("leDimSel");
+  if (dSel && Array.isArray(data.dimensions) && data.dimensions.length) {
+    const curVal = dSel.value || "minecraft:overworld";
+    dSel.innerHTML = data.dimensions.map(d => `<option value="${esc(d)}" ${d === curVal ? "selected" : ""}>${esc(d)}</option>`).join("");
+  }
+  const hist = data.history || [];
+  const cntEl = document.getElementById("leHistCnt");
+  if (cntEl) cntEl.textContent = hist.length;
+  const tb = document.getElementById("leHistoryTbody");
+  if (tb) {
+    tb.innerHTML = hist.map(h => `<tr>
+      <td class="sub">${esc(h.time)}</td>
+      <td><span class="badge">${h.server === 'crossplay' ? '📱 互通服' : '⚙️ 工业服'}</span> <code class="sub">${esc(h.dimension)}</code></td>
+      <td><b>${esc(h.summary)}</b></td>
+      <td>${h.commands_executed || 1} 条</td>
+      <td class="sub">${h.safety_backup ? `<code>${esc(h.safety_backup)}</code>` : '未启用备份'}</td>
+    </tr>`).join("") || `<tr><td colspan="5" class="sub">暂无在线地图修改记录</td></tr>`;
+  }
+}
+
+function syncLivePresetDesc() {
+  const pid = document.getElementById("lePresetSel").value;
+  const hit = cachedLivePresets.find(x => x.id === pid);
+  const box = document.getElementById("lePresetDescBox");
+  if (box && hit) box.textContent = hit.desc;
+}
+
+function syncLiveEditModeUI() {
+  const mode = document.getElementById("leModeSel").value;
+  const isPreset = mode === "preset_structure";
+  document.getElementById("leCoord1Label").textContent = isPreset
+    ? "建筑基准中心坐标 (X, Y地面高度, Z)"
+    : "选区起点坐标 (X1, Y1, Z1)";
+  document.getElementById("leCoord2Card").classList.toggle("hidden", isPreset);
+  document.getElementById("leCloneDestCard").classList.toggle("hidden", mode !== "clone_structure");
+  document.getElementById("leOptPreset").classList.toggle("hidden", !isPreset);
+  document.getElementById("leOptFill").classList.toggle("hidden", mode !== "fill_area");
+  document.getElementById("leOptReplace").classList.toggle("hidden", mode !== "replace_blocks");
+  document.getElementById("leOptClone").classList.toggle("hidden", mode !== "clone_structure");
+}
+
+async function fetchLivePlayerPos() {
+  const server = document.getElementById("leServerSel").value;
+  const player = document.getElementById("lePlayerName").value.trim();
+  if (!player) return showToast("请先输入或选择当前在该子服在线的玩家名", true);
+  try {
+    const { result } = await api("/api/worlds/player_pos", { method: "POST", json: { server, player } });
+    document.getElementById("leX1").value = result.x;
+    document.getElementById("leY1").value = result.y - 1;
+    document.getElementById("leZ1").value = result.z;
+    document.getElementById("leX2").value = result.x + 8;
+    document.getElementById("leY2").value = result.y + 4;
+    document.getElementById("leZ2").value = result.z + 8;
+    document.getElementById("leDX").value = result.x + 12;
+    document.getElementById("leDY").value = result.y - 1;
+    document.getElementById("leDZ").value = result.z + 12;
+    const dSel = document.getElementById("leDimSel");
+    if (dSel && result.dimension) {
+      if (!Array.from(dSel.options).some(o => o.value === result.dimension)) {
+        const opt = document.createElement("option");
+        opt.value = result.dimension;
+        opt.textContent = result.dimension;
+        dSel.appendChild(opt);
+      }
+      dSel.value = result.dimension;
+    }
+    showToast(`已填入 ${result.player} 当前坐标 (${result.x}, ${result.y}, ${result.z}) · ${result.dimension}`);
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function executeLiveWorldEdit() {
+  const server = document.getElementById("leServerSel").value;
+  const dimension = document.getElementById("leDimSel").value;
+  const mode = document.getElementById("leModeSel").value;
+  const auto_backup = document.getElementById("leAutoBackupChk").checked;
+  const srvCn = server === "crossplay" ? "手机电脑互通共生服" : "工业核电主服";
+
+  const payload = {
+    server,
+    dimension,
+    mode,
+    auto_backup,
+    x1: parseInt(document.getElementById("leX1").value || "0", 10),
+    y1: parseInt(document.getElementById("leY1").value || "64", 10),
+    z1: parseInt(document.getElementById("leZ1").value || "0", 10),
+    x2: parseInt(document.getElementById("leX2").value || "0", 10),
+    y2: parseInt(document.getElementById("leY2").value || "64", 10),
+    z2: parseInt(document.getElementById("leZ2").value || "0", 10),
+    dx: parseInt(document.getElementById("leDX").value || "0", 10),
+    dy: parseInt(document.getElementById("leDY").value || "64", 10),
+    dz: parseInt(document.getElementById("leDZ").value || "0", 10),
+    preset: document.getElementById("lePresetSel").value || "spawn_plaza",
+    fill_mode: document.getElementById("leFillModeSel").value || "solid",
+    block: document.getElementById("leBlockCustom").value.trim() || "minecraft:stone_bricks",
+    from_block: document.getElementById("leFromBlock").value.trim() || "minecraft:dirt",
+    to_block: document.getElementById("leToBlock").value.trim() || "minecraft:stone_bricks",
+    clone_mode: document.getElementById("leCloneMode").value || "masked",
+  };
+
+  if (!confirm(`确认对正在运行的【${srvCn} · ${dimension}】执行在线地图修改吗？\n${auto_backup ? "• 将先自动创建一份不断线热备份快照，确保 100% 可回档！" : "• ⚠️ 您取消了修改前自动热备份，建议仅在测试区域执行。"}`)) return;
+
+  const btn = document.getElementById("btnRunLiveEdit");
+  const box = document.getElementById("leResultBox");
+  btn.disabled = true;
+  box.textContent = `正在${auto_backup ? "创建保护热备份并" : ""}对【${srvCn}】在线下发区块修改指令，请稍候...`;
+  try {
+    const res = await api("/api/worlds/live_edit", { method: "POST", timeoutMs: 120000, json: payload });
+    const rec = res.result.record;
+    const outs = (res.result.sample_outputs || []).join("\n");
+    box.textContent = `✅ 在线修改完成 [${rec.time}]\n• 摘要: ${rec.summary}\n• 下发指令: ${rec.commands_executed} 条` +
+      (rec.safety_backup ? `\n• 保护快照: ${rec.safety_backup} (已归入上方热备份折叠列表)` : "") +
+      (outs ? `\n• 服务端回显:\n${outs}` : "");
+    renderLiveEditWorkshop(res.live_edits);
+    renderBackupsData(res.backups);
+    showToast("运行中地图在线修改已生效！");
+  } catch (e) {
+    box.textContent = "在线修改失败: " + e.message;
+    showToast(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 /* -------- 2026.12.21 Client Hot-Updater Push & Primary/Backup Keypair Center -------- */

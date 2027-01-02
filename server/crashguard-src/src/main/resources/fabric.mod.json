@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "mcedge_crashguard",
+  "version": "2027.01.02",
+  "name": "MC Edge Server Crash & Disconnect Guard",
+  "description": "Server-only anti-crash, anti-disconnect, EnhancedQuarries Mojmap preLaunch patcher & ghost-session guard for Twin-Cluster.",
+  "authors": [
+    "MCEdge"
+  ],
+  "license": "MIT",
+  "environment": "server",
+  "entrypoints": {
+    "preLaunch": [
+      "me.mjiang.crashguard.McEdgeCrashGuardPreLaunch"
+    ]
+  },
+  "mixins": [
+    "mcedge_crashguard.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": ">=26.1"
+  }
+}

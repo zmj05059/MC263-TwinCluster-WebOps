@@ -12,6 +12,7 @@ Upgrades in v2.0:
 """
 
 import datetime
+import gzip
 import hashlib
 import hmac
 import http.cookies
@@ -64,7 +65,7 @@ DEFAULT_CONFIG = {
     "recycle_retention_days": 7,
     "log_retention_days": 7,
     "telemetry_sample_seconds": 20,
-    "route_sample_seconds": 60,
+    "route_sample_seconds": 20,
     "hot_retention_count": 10,
     "cold_retention_count": 5,
     "systemd_unit": "mc-fabric.service",
@@ -752,10 +753,10 @@ class TelemetryTracker:
 TRACKER = TelemetryTracker()
 
 
-def get_service_state() -> str:
+def get_service_state(server: str = "industrial") -> str:
     if os.name != "posix":
         return "inactive"
-    unit = CONFIG.get("systemd_unit", "mc-fabric.service")
+    unit = CONFIG.get("crossplay_unit", "mc-crossplay.service") if server == "crossplay" else CONFIG.get("systemd_unit", "mc-fabric.service")
     try:
         r = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True, timeout=5)
         return r.stdout.strip() or "inactive"
@@ -764,10 +765,11 @@ def get_service_state() -> str:
 
 
 class RouteLatencyTracker:
-    """Low-frequency multi-route availability & RTT sampler (current ms + rolling average ms)."""
+    """Synchronized multi-route availability, RTT & twin-server player occupancy sampler."""
     def __init__(self):
         self.lock = threading.Lock()
         self.stats = {}  # route_id -> {sum_ms, count, current_ms, up, tunnel_up, addr, name}
+        self.players_snapshot = None
         self.last_sampled_at = "-"
 
     def reset(self):
@@ -814,7 +816,7 @@ class RouteLatencyTracker:
 
     def sample_routes(self):
         pub_port = int(CONFIG.get("velocity_port", 25565) or 25565)
-        ind_port = int(read_server_prop("server-port", "25565") or "25565")
+        ind_port = int(read_server_prop("server-port", str(CONFIG.get("industrial_port", 25567)), server="industrial") or "25567")
         mc_up = (is_local_tcp_port_listening(pub_port) or is_local_tcp_port_listening(ind_port)) if os.name == "posix" else False
         ecs_unit = self._unit_up("mc-ecs-frpc.service")
         sakura_unit = self._unit_up("natfrp.service")
@@ -834,17 +836,35 @@ class RouteLatencyTracker:
             ("tailscale", "Tailscale", "100.64.0.10", pub_port if is_local_tcp_port_listening(pub_port) else ind_port, f"100.64.0.10:{pub_port}", ts_unit),
         ]
 
+        rtt_map = {}
+        threads = []
+
+        def _probe_one(rid_, rhost_, rport_, tun_ok_):
+            rtt_val = None
+            if os.name == "posix" and tun_ok_ and (mc_up or rid_ == "ecs_bgp"):
+                rtt_val = self._tcp_rtt_ms(rhost_, rport_, timeout=1.4)
+            rtt_map[rid_] = rtt_val
+
+        for rid, rname, rhost, rport, raddr, tun_ok in specs:
+            th = threading.Thread(target=_probe_one, args=(rid, rhost, rport, tun_ok), daemon=True)
+            threads.append(th)
+            th.start()
+
+        now_s = datetime.datetime.now().strftime("%H:%M:%S")
+        twin_players = sample_twin_players(now_s)
+
+        for th in threads:
+            th.join(timeout=1.8)
+
         sampled_results = []
         for rid, rname, rhost, rport, raddr, tun_ok in specs:
-            rtt = None
-            if os.name == "posix" and tun_ok and (mc_up or rid == "ecs_bgp"):
-                rtt = self._tcp_rtt_ms(rhost, rport, timeout=1.5)
+            rtt = rtt_map.get(rid)
             route_ready = bool(tun_ok and mc_up and (rtt is not None))
             sampled_results.append((rid, rname, raddr, tun_ok, route_ready, rtt))
 
-        now_s = datetime.datetime.now().strftime("%H:%M:%S")
         with self.lock:
             self.last_sampled_at = now_s
+            self.players_snapshot = twin_players
             for rid, rname, raddr, tun_ok, route_ready, rtt in sampled_results:
                 rec = self.stats.get(rid)
                 if not rec:
@@ -883,20 +903,94 @@ class RouteLatencyTracker:
                         "avg_ms": avg_v,
                         "samples": rec["count"],
                     })
+            p_snap = dict(self.players_snapshot) if self.players_snapshot else None
             ecs_r = next((x for x in routes if x["id"] == "ecs_bgp"), {})
             sak_rs = [x for x in routes if x["id"].startswith("sakura_")]
             ts_r = next((x for x in routes if x["id"] == "tailscale"), {})
             return {
                 "sampled_at": self.last_sampled_at,
                 "routes": routes,
+                "players": p_snap,
                 "ecs_bgp_up": bool(ecs_r.get("up")),
-                "ecs_bgp_addr": "203.0.113.10:25565 (含UDP语音24454)",
+                "ecs_bgp_addr": "203.0.113.10:25565 (含UDP语音24454 / 基岩19132)",
                 "sakura_up": any(x.get("up") for x in sak_rs),
                 "sakura_endpoints": [f"{x['name']}: {x['addr']}" for x in sak_rs],
                 "tailscale_up": bool(ts_r.get("up")),
                 "tailscale_addr": "100.64.0.10:25565",
                 "ipv6_addr": "mc.example.com:25565",
             }
+
+
+def sample_twin_players(sampled_at: str = "") -> dict:
+    """Samples live online player counts, occupancy ratios & per-subserver rosters synchronously with latency probes."""
+    if not sampled_at:
+        sampled_at = datetime.datetime.now().strftime("%H:%M:%S")
+    ind_rcon_port = int(read_server_prop("rcon.port", str(CONFIG.get("rcon_port", 25575)), server="industrial") or "25575")
+    ind_port = int(read_server_prop("server-port", str(CONFIG.get("industrial_port", 25567)), server="industrial") or "25567")
+    ind_max = max(1, int(read_server_prop("max-players", "10", server="industrial") or "10"))
+    crs_port = int(CONFIG.get("crossplay_port", 25566) or 25566)
+    crs_max = max(1, int(read_server_prop("max-players", "10", server="crossplay") or "10"))
+
+    ind_state = get_service_state("industrial")
+    crs_state = get_service_state("crossplay")
+    rcon_up = is_local_tcp_port_listening(ind_rcon_port) if os.name == "posix" else False
+
+    ind_online, ind_names = 0, []
+    if os.name == "posix" and is_local_tcp_port_listening(ind_port):
+        p_ind = mc_local_status_ping("127.0.0.1", ind_port, timeout=0.9)
+        if p_ind is not None:
+            ind_online = int(p_ind["online"])
+            ind_max = max(1, int(p_ind["max"] or ind_max))
+            ind_names = list(p_ind["names"])
+
+    crs_online, crs_names = 0, []
+    if os.name == "posix" and crs_port != ind_port and is_local_tcp_port_listening(crs_port):
+        p_crs = mc_local_status_ping("127.0.0.1", crs_port, timeout=0.8)
+        if p_crs is not None:
+            crs_online = int(p_crs["online"])
+            crs_max = max(1, int(p_crs["max"] or crs_max))
+            crs_names = list(p_crs["names"])
+
+    total_online = ind_online + crs_online
+    total_max = ind_max + crs_max
+    total_pct = round(total_online / max(1, total_max) * 100.0, 1)
+    ind_pct = round(ind_online / max(1, ind_max) * 100.0, 1)
+    crs_pct = round(crs_online / max(1, crs_max) * 100.0, 1)
+
+    combined_names = list(ind_names)
+    for cn in crs_names:
+        tag = f"{cn}(互通服)"
+        if cn not in combined_names and tag not in combined_names:
+            combined_names.append(tag)
+
+    return {
+        "online": total_online,
+        "max": total_max,
+        "pct": total_pct,
+        "names": combined_names,
+        "rcon_up": rcon_up,
+        "sampled_at": sampled_at,
+        "industrial": {
+            "server": "industrial",
+            "label": "工业核电主服",
+            "state": ind_state,
+            "port": ind_port,
+            "online": ind_online,
+            "max": ind_max,
+            "pct": ind_pct,
+            "names": ind_names,
+        },
+        "crossplay": {
+            "server": "crossplay",
+            "label": "互通共生服",
+            "state": crs_state,
+            "port": crs_port,
+            "online": crs_online,
+            "max": crs_max,
+            "pct": crs_pct,
+            "names": crs_names,
+        },
+    }
 
 
 ROUTE_TRACKER = RouteLatencyTracker()
@@ -971,30 +1065,16 @@ def collect_telemetry():
             except Exception:
                 pass
 
-    svc_state = get_service_state()
+    svc_state = get_service_state("industrial")
+    crossplay_state = get_service_state("crossplay")
     cur_link = Path(CONFIG["mc_root"]) / "current"
     active_release = Path(os.path.realpath(str(cur_link))).name if (cur_link.exists() or cur_link.is_symlink()) else "未设置"
-    active_world = get_active_world_name()
+    active_world = get_active_world_name("industrial")
+    crossplay_world = get_active_world_name("crossplay")
 
-    rcon_port = int(read_server_prop("rcon.port", str(CONFIG.get("rcon_port", 25575))) or "25575")
-    game_port = int(read_server_prop("server-port", "25565") or "25565")
-    max_p = int(read_server_prop("max-players", "10") or "10")
-    players = {"online": 0, "max": max_p, "names": [], "rcon_up": False}
-    if svc_state == "active" or snap["mc_process"]["pid"]:
-        players["rcon_up"] = is_local_tcp_port_listening(rcon_port)
-        ping_info = mc_local_status_ping("127.0.0.1", game_port, timeout=1.0)
-        if ping_info is not None:
-            players["online"] = ping_info["online"]
-            players["max"] = ping_info["max"]
-            players["names"] = list(ping_info["names"])
-    cross_port = int(CONFIG.get("crossplay_port", 25566) or 25566)
-    if os.name == "posix" and cross_port != game_port and is_local_tcp_port_listening(cross_port):
-        cp_info = mc_local_status_ping("127.0.0.1", cross_port, timeout=0.8)
-        if cp_info:
-            players["online"] += cp_info["online"]
-            for cn in cp_info["names"]:
-                if cn not in players["names"]:
-                    players["names"].append(f"{cn}(互通服)")
+    tunnels = get_tunnel_matrix()
+    players = tunnels.get("players") or sample_twin_players()
+    tunnels["players"] = players
 
     return {
         "hostname": socket.gethostname(),
@@ -1004,11 +1084,13 @@ def collect_telemetry():
         "disks": disks,
         "log_storage": get_log_storage_info(),
         "service_state": svc_state,
+        "crossplay_state": crossplay_state,
         "active_release": active_release,
         "active_world": active_world,
+        "crossplay_world": crossplay_world,
         "players": players,
         "tls": get_tls_cert_status(),
-        "tunnels": get_tunnel_matrix(),
+        "tunnels": tunnels,
         **snap,
     }
 
@@ -1030,12 +1112,19 @@ def ensure_allowed_symlinks():
         f"[prefix]{mc_root.as_posix()}/worlds\n"
         f"[prefix]{mc_root.as_posix()}/shared\n"
         f"[prefix]{mc_root.as_posix()}/releases\n"
+        f"[prefix]{mc_root.as_posix()}/crossplay\n"
         f"[prefix]{mc_root.as_posix()}/hdd_logs_fallback\n"
         f"[prefix]{hdd_base.as_posix()}\n"
     )
     if not allow_file.exists() or allow_file.read_text(encoding="utf-8", errors="ignore") != expected:
         allow_file.write_text(expected, encoding="utf-8")
         chown_mc(allow_file)
+    crs_root = Path(CONFIG.get("crossplay_root", str(mc_root / "crossplay")))
+    if crs_root.exists() and crs_root.is_dir():
+        crs_allow = crs_root / "allowed_symlinks.txt"
+        if not crs_allow.is_symlink() and (not crs_allow.exists() or crs_allow.read_text(encoding="utf-8", errors="ignore") != expected):
+            crs_allow.write_text(expected, encoding="utf-8")
+            chown_mc(crs_allow)
     rel_root = mc_root / "releases"
     if rel_root.exists():
         for rel in rel_root.iterdir():
@@ -1053,7 +1142,7 @@ def ensure_allowed_symlinks():
 
 
 def ensure_worlds_layout() -> Path:
-    """Ensures /home/mcserver/worlds/<name> layout with shared/world symlinked cleanly."""
+    """Ensures /home/mcserver/worlds/<name> layout with both shared/world (industrial) and crossplay/world symlinked cleanly."""
     ensure_allowed_symlinks()
     mc_root = Path(CONFIG["mc_root"])
     worlds_dir = mc_root / "worlds"
@@ -1062,7 +1151,6 @@ def ensure_worlds_layout() -> Path:
     (mc_root / "shared").mkdir(parents=True, exist_ok=True)
 
     if shared_world.exists() and not _is_link_or_junction(shared_world):
-        # Migrate physical shared/world directory seamlessly into worlds/main_world
         target = worlds_dir / "main_world"
         if target.exists():
             target = worlds_dir / f"main_world_{int(time.time())}"
@@ -1072,6 +1160,21 @@ def ensure_worlds_layout() -> Path:
         target = worlds_dir / "main_world"
         target.mkdir(parents=True, exist_ok=True)
         _create_dir_link(target, shared_world)
+
+    crs_root = Path(CONFIG.get("crossplay_root", str(mc_root / "crossplay")))
+    if crs_root.exists() and crs_root.is_dir():
+        crs_world = crs_root / "world"
+        if crs_world.exists() and not _is_link_or_junction(crs_world):
+            target_crs = worlds_dir / "crossplay_world"
+            if target_crs.exists():
+                target_crs = worlds_dir / f"crossplay_world_{int(time.time())}"
+            shutil.move(str(crs_world), str(target_crs))
+            _create_dir_link(target_crs, crs_world)
+        elif not crs_world.exists() and not _is_link_or_junction(crs_world):
+            target_crs = worlds_dir / "crossplay_world"
+            target_crs.mkdir(parents=True, exist_ok=True)
+            _create_dir_link(target_crs, crs_world)
+
     chown_mc(worlds_dir)
     return worlds_dir
 
@@ -1090,14 +1193,21 @@ def _create_dir_link(target: Path, link_path: Path):
         subprocess.run(["cmd", "/c", "mklink", "/J", str(link_path), str(target)], check=True, capture_output=True)
 
 
-def get_active_world_name() -> str:
-    shared_world = Path(CONFIG["mc_root"]) / "shared" / "world"
-    if shared_world.exists() or shared_world.is_symlink():
+def get_server_world_link(server: str = "industrial") -> Path:
+    mc_root = Path(CONFIG["mc_root"])
+    if server == "crossplay":
+        return Path(CONFIG.get("crossplay_root", str(mc_root / "crossplay"))) / "world"
+    return mc_root / "shared" / "world"
+
+
+def get_active_world_name(server: str = "industrial") -> str:
+    wlink = get_server_world_link(server)
+    if wlink.exists() or wlink.is_symlink():
         try:
-            return Path(os.path.realpath(str(shared_world))).name
+            return Path(os.path.realpath(str(wlink))).name
         except Exception:
-            return shared_world.name
-    return "main_world"
+            return wlink.name
+    return "crossplay_world" if server == "crossplay" else "main_world"
 
 
 def get_hdd_recycle_dir() -> tuple:
@@ -1308,8 +1418,15 @@ CURATED_SEED_PRESETS = [
 ]
 
 
-def read_server_prop(key: str, default: str = "") -> str:
-    sp = Path(CONFIG["mc_root"]) / "shared" / "server.properties"
+def _server_props_path(server: str = "industrial") -> Path:
+    mc_root = Path(CONFIG["mc_root"])
+    if server == "crossplay":
+        return Path(CONFIG.get("crossplay_root", str(mc_root / "crossplay"))) / "server.properties"
+    return mc_root / "shared" / "server.properties"
+
+
+def read_server_prop(key: str, default: str = "", server: str = "industrial") -> str:
+    sp = _server_props_path(server)
     if sp.exists():
         for ln in sp.read_text(encoding="utf-8", errors="ignore").splitlines():
             if ln.startswith(f"{key}="):
@@ -1317,8 +1434,8 @@ def read_server_prop(key: str, default: str = "") -> str:
     return default
 
 
-def update_server_props(updates: dict):
-    sp = Path(CONFIG["mc_root"]) / "shared" / "server.properties"
+def update_server_props(updates: dict, server: str = "industrial"):
+    sp = _server_props_path(server)
     sp.parent.mkdir(parents=True, exist_ok=True)
     lines = sp.read_text(encoding="utf-8", errors="ignore").splitlines() if sp.exists() else []
     done = set()
@@ -1338,6 +1455,137 @@ def update_server_props(updates: dict):
     chown_mc(sp)
 
 
+_LEVEL_DAT_CACHE = {}
+
+
+def extract_level_dat_info(level_dat: Path) -> dict:
+    """Zero-dependency pure-Python gzipped NBT reader extracting real seed, LevelName & GameType from level.dat."""
+    if not level_dat.exists() or not level_dat.is_file():
+        return {}
+    try:
+        st = level_dat.stat()
+        ckey = str(level_dat)
+        cached = _LEVEL_DAT_CACHE.get(ckey)
+        if cached and cached[0] == st.st_mtime:
+            return cached[1]
+
+        raw = level_dat.read_bytes()
+        buf = gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
+        n = len(buf)
+        pos = 0
+
+        def _read_u16():
+            nonlocal pos
+            v = struct.unpack_from(">H", buf, pos)[0]
+            pos += 2
+            return v
+
+        def _read_i32():
+            nonlocal pos
+            v = struct.unpack_from(">i", buf, pos)[0]
+            pos += 4
+            return v
+
+        def _read_str():
+            nonlocal pos
+            ln = _read_u16()
+            s = buf[pos:pos + ln].decode("utf-8", "replace")
+            pos += ln
+            return s
+
+        def _parse_payload(tag_type: int):
+            nonlocal pos
+            if tag_type == 1:
+                v = struct.unpack_from(">b", buf, pos)[0]
+                pos += 1
+                return v
+            if tag_type == 2:
+                v = struct.unpack_from(">h", buf, pos)[0]
+                pos += 2
+                return v
+            if tag_type == 3:
+                return _read_i32()
+            if tag_type == 4:
+                v = struct.unpack_from(">q", buf, pos)[0]
+                pos += 8
+                return v
+            if tag_type == 5:
+                v = struct.unpack_from(">f", buf, pos)[0]
+                pos += 4
+                return v
+            if tag_type == 6:
+                v = struct.unpack_from(">d", buf, pos)[0]
+                pos += 8
+                return v
+            if tag_type == 7:
+                ln = _read_i32()
+                pos += max(0, ln)
+                return None
+            if tag_type == 8:
+                return _read_str()
+            if tag_type == 9:
+                elem_type = buf[pos]
+                pos += 1
+                cnt = _read_i32()
+                for _ in range(max(0, cnt)):
+                    _parse_payload(elem_type)
+                return None
+            if tag_type == 10:
+                comp = {}
+                while pos < n:
+                    t = buf[pos]
+                    pos += 1
+                    if t == 0:
+                        break
+                    k = _read_str()
+                    comp[k] = _parse_payload(t)
+                return comp
+            if tag_type == 11:
+                cnt = _read_i32()
+                pos += max(0, cnt) * 4
+                return None
+            if tag_type == 12:
+                cnt = _read_i32()
+                pos += max(0, cnt) * 8
+                return None
+            raise ValueError(f"Unknown NBT tag {tag_type}")
+
+        if pos >= n or buf[pos] != 10:
+            return {}
+        pos += 1
+        _ = _read_str()
+        root_comp = _parse_payload(10) or {}
+        data_comp = root_comp.get("Data") if isinstance(root_comp.get("Data"), dict) else root_comp
+
+        seed_val = ""
+        wgs = data_comp.get("WorldGenSettings")
+        if isinstance(wgs, dict) and "seed" in wgs and wgs["seed"] is not None:
+            seed_val = str(wgs["seed"])
+        elif "RandomSeed" in data_comp and data_comp["RandomSeed"] is not None:
+            seed_val = str(data_comp["RandomSeed"])
+        elif isinstance(root_comp.get("data"), dict) and root_comp["data"].get("seed") is not None:
+            seed_val = str(root_comp["data"]["seed"])
+
+        # MC 26.x splits WorldGenSettings out of level.dat into data/minecraft/world_gen_settings.dat
+        if not seed_val and level_dat.name == "level.dat":
+            wgs_dat = level_dat.parent / "data" / "minecraft" / "world_gen_settings.dat"
+            if wgs_dat.exists() and wgs_dat.is_file():
+                wgs_info = extract_level_dat_info(wgs_dat)
+                if wgs_info.get("seed"):
+                    seed_val = str(wgs_info["seed"])
+
+        gm_map = {0: "survival", 1: "creative", 2: "adventure", 3: "spectator"}
+        info = {
+            "seed": seed_val,
+            "level_name": str(data_comp.get("LevelName", "")),
+            "gamemode": gm_map.get(data_comp.get("GameType"), ""),
+        }
+        _LEVEL_DAT_CACHE[ckey] = (st.st_mtime, info)
+        return info
+    except Exception:
+        return {}
+
+
 def read_world_meta(wdir: Path) -> dict:
     mf = wdir / ".world_meta.json"
     if mf.exists():
@@ -1348,52 +1596,118 @@ def read_world_meta(wdir: Path) -> dict:
     return {}
 
 
+def write_world_meta(wdir: Path, updates: dict) -> dict:
+    meta = read_world_meta(wdir)
+    meta.update(updates)
+    mf = wdir / ".world_meta.json"
+    mf.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    chown_mc(mf)
+    return meta
+
+
 def infer_world_family(dir_name: str, meta: dict = None) -> str:
     if meta and meta.get("family"):
         return str(meta["family"]).strip()
-    base = re.sub(r"(__v\d+.*|_snap_\d+.*|_restored_\d+.*|_\d{6})$", "", dir_name)
+    base = re.sub(r"(__clean_[a-z]+_\d+.*|__v\d+.*|_snap_\d+.*|_restored_\d+.*|_\d{6})$", "", dir_name)
     return base or dir_name
+
+
+def resolve_world_seed(wdir: Path, meta: dict = None, active_on: str = "") -> str:
+    if meta is None:
+        meta = read_world_meta(wdir)
+    s = str(meta.get("seed", "")).strip()
+    if s:
+        return s
+    nbt = extract_level_dat_info(wdir / "level.dat")
+    if nbt.get("seed"):
+        return str(nbt["seed"])
+    if active_on in ("industrial", "crossplay"):
+        return read_server_prop("level-seed", "", server=active_on)
+    return ""
+
+
+def send_target_server_command(server: str, cmd: str) -> dict:
+    if server == "crossplay":
+        rcon_pw = read_server_prop("rcon.password", CONFIG.get("rcon_password", ""), server="crossplay") or CONFIG.get("rcon_password", "")
+        crs_rcon = int(read_server_prop("rcon.port", str(CONFIG.get("crossplay_rcon_port", 25576)), server="crossplay") or "25576")
+        return ext2026.direct_rcon_exec("127.0.0.1", crs_rcon, rcon_pw, cmd)
+    return send_mc_command(cmd)
 
 
 def list_worlds_and_recycle():
     worlds_dir = ensure_worlds_layout()
     purge_expired_recycle_items()
-    active_name = get_active_world_name()
-    svc_running = (get_service_state() == "active")
-    global_seed = read_server_prop("level-seed", "")
+    ind_active = get_active_world_name("industrial")
+    crs_active = get_active_world_name("crossplay")
+    ind_running = (get_service_state("industrial") == "active")
+    crs_running = (get_service_state("crossplay") == "active")
+    twin_p = (ROUTE_TRACKER.snapshot().get("players")) or sample_twin_players()
 
     worlds = []
     family_dirs = {}
+    world_by_name = {}
+
     for d in sorted(worlds_dir.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
         if not d.is_dir():
             continue
-        is_act = (d.name == active_name)
+        active_servers = []
+        if d.name == ind_active:
+            active_servers.append("industrial")
+        if d.name == crs_active:
+            active_servers.append("crossplay")
+        is_act = len(active_servers) > 0
+        primary_act = active_servers[0] if active_servers else ""
         has_level = (d / "level.dat").exists()
         meta = read_world_meta(d)
+        nbt_info = extract_level_dat_info(d / "level.dat") if has_level else {}
         fam = infer_world_family(d.name, meta)
-        seed_val = str(meta.get("seed", global_seed if is_act else ""))
+        seed_val = resolve_world_seed(d, meta, primary_act)
+        owner_srv = primary_act or str(meta.get("owner_server", "pool"))
+        if primary_act and meta.get("owner_server") != primary_act:
+            try:
+                meta = write_world_meta(d, {"owner_server": primary_act, **({"seed": seed_val} if seed_val and not meta.get("seed") else {})})
+            except Exception:
+                pass
+        elif seed_val and not meta.get("seed") and (d / ".world_meta.json").exists():
+            try:
+                meta = write_world_meta(d, {"seed": seed_val})
+            except Exception:
+                pass
+
         ver_lbl = meta.get("version_label") or ("初始版" if d.name == fam else d.name.replace(fam, "").lstrip("_"))
+        lock_msg = ""
+        if "industrial" in active_servers and "crossplay" in active_servers:
+            lock_msg = "当前工业主服与互通服正在承载此地图，禁止删除"
+        elif "industrial" in active_servers:
+            lock_msg = "当前工业核电主服正在承载此地图，禁止删除"
+        elif "crossplay" in active_servers:
+            lock_msg = "当前手机电脑互通服正在承载此地图，禁止删除"
+
         w_obj = {
             "name": d.name,
             "family": fam,
             "version_label": ver_lbl,
             "seed": seed_val,
             "note": meta.get("note", ""),
-            "gamemode": meta.get("gamemode", ""),
+            "gamemode": meta.get("gamemode") or nbt_info.get("gamemode", ""),
+            "owner_server": owner_srv,
+            "active_on": primary_act,
+            "active_servers": active_servers,
             "active": is_act,
             "can_delete": not is_act,
-            "lock_reason": "当前服务正在承载此地图，禁止删除" if is_act else "",
+            "lock_reason": lock_msg,
             "has_level_dat": has_level,
             "size_mb": dir_size_mb(d),
             "mtime": datetime.datetime.fromtimestamp(d.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
             "mtime_ts": d.stat().st_mtime,
         }
         worlds.append(w_obj)
+        world_by_name[d.name] = w_obj
         family_dirs.setdefault(fam, []).append(w_obj)
 
     # Match hot & cold backups to their owning map family
-    active_meta = read_world_meta(worlds_dir / active_name) if (worlds_dir / active_name).exists() else {}
-    active_fam = infer_world_family(active_name, active_meta)
+    active_meta = read_world_meta(worlds_dir / ind_active) if (worlds_dir / ind_active).exists() else {}
+    active_fam = infer_world_family(ind_active, active_meta)
     default_fam = "main_world" if "main_world" in family_dirs else active_fam
 
     family_backups = {}
@@ -1402,21 +1716,28 @@ def list_worlds_and_recycle():
             continue
         for f in sorted(bdir.glob("*.tar.gz"), key=lambda x: x.stat().st_mtime, reverse=True):
             b_fam = default_fam
+            b_srv = "industrial"
             meta_sidecar = Path(str(f) + ".meta.json")
             if meta_sidecar.exists():
                 try:
                     bm = json.loads(meta_sidecar.read_text(encoding="utf-8"))
                     if bm.get("world_family"):
                         b_fam = bm["world_family"]
+                    if bm.get("server"):
+                        b_srv = bm["server"]
                 except Exception:
                     pass
             else:
+                if "_crossplay_" in f.name:
+                    b_srv = "crossplay"
+                    b_fam = infer_world_family(crs_active, read_world_meta(worlds_dir / crs_active) if (worlds_dir / crs_active).exists() else {})
                 m_wf = re.search(r"__wfam-([A-Za-z0-9_\-\u4e00-\u9fa5]+)__", f.name)
                 if m_wf:
                     b_fam = m_wf.group(1)
             family_backups.setdefault(b_fam, []).append({
                 "kind": "backup",
                 "tier": tier,
+                "server": b_srv,
                 "tier_cn": "热备快照" if tier == "hot" else "隔离冷备",
                 "filename": f.name,
                 "size_mb": round(f.stat().st_size / (1024 * 1024), 2),
@@ -1426,25 +1747,24 @@ def list_worlds_and_recycle():
 
     # Build indented World Family -> Latest Version + Expandable Historical Versions tree
     families = []
-    all_fam_names = list(family_dirs.keys())
-    for fam in all_fam_names:
-        dirs = family_dirs[fam]
-        # Latest/primary row: active directory if any in this family is active, else newest mtime
+    for fam, dirs in family_dirs.items():
         act_hits = [x for x in dirs if x["active"]]
         latest = act_hits[0] if act_hits else dirs[0]
         older_dirs = [
             {
                 "kind": "world_dir",
-                "tier_cn": "历史地图分支",
+                "tier_cn": ("承载中" if x["active"] else "历史地图分支"),
                 **x,
             }
             for x in dirs if x["name"] != latest["name"]
         ]
         baks = family_backups.get(fam, [])
         history = sorted(older_dirs + baks, key=lambda x: x.get("mtime_ts", 0), reverse=True)
+        active_servers_in_fam = sorted({s for x in dirs for s in x.get("active_servers", [])})
         families.append({
             "family": fam,
             "active": any(x["active"] for x in dirs),
+            "active_servers": active_servers_in_fam,
             "latest": latest,
             "branch_count": len(dirs),
             "history_count": len(history),
@@ -1473,9 +1793,45 @@ def list_worlds_and_recycle():
             "size_mb": dir_size_mb(item) if item.is_dir() else round(item.stat().st_size / (1024 * 1024), 2),
         })
 
+    ind_w_obj = world_by_name.get(ind_active, {})
+    crs_w_obj = world_by_name.get(crs_active, {})
+    servers_worlds = {
+        "industrial": {
+            "server": "industrial",
+            "label": "工业核电主服 (industrial)",
+            "unit": CONFIG.get("systemd_unit", "mc-fabric.service"),
+            "state": "active" if ind_running else get_service_state("industrial"),
+            "active_world": ind_active,
+            "family": ind_w_obj.get("family", ind_active),
+            "seed": ind_w_obj.get("seed") or read_server_prop("level-seed", "", server="industrial"),
+            "size_mb": ind_w_obj.get("size_mb", 0),
+            "mtime": ind_w_obj.get("mtime", "-"),
+            "online": twin_p.get("industrial", {}).get("online", 0),
+            "max": twin_p.get("industrial", {}).get("max", 10),
+            "names": twin_p.get("industrial", {}).get("names", []),
+        },
+        "crossplay": {
+            "server": "crossplay",
+            "label": "手机电脑互通共生服 (crossplay)",
+            "unit": CONFIG.get("crossplay_unit", "mc-crossplay.service"),
+            "state": "active" if crs_running else get_service_state("crossplay"),
+            "active_world": crs_active,
+            "family": crs_w_obj.get("family", crs_active),
+            "seed": crs_w_obj.get("seed") or read_server_prop("level-seed", "", server="crossplay"),
+            "size_mb": crs_w_obj.get("size_mb", 0),
+            "mtime": crs_w_obj.get("mtime", "-"),
+            "online": twin_p.get("crossplay", {}).get("online", 0),
+            "max": twin_p.get("crossplay", {}).get("max", 10),
+            "names": twin_p.get("crossplay", {}).get("names", []),
+        },
+    }
+
     return {
-        "active_world": active_name,
-        "service_running": svc_running,
+        "active_world": ind_active,
+        "crossplay_active_world": crs_active,
+        "servers_worlds": servers_worlds,
+        "service_running": ind_running,
+        "crossplay_running": crs_running,
         "hdd_mounted": on_hdd,
         "recycle_path": str(rec_dir),
         "worlds": worlds,
@@ -1485,7 +1841,7 @@ def list_worlds_and_recycle():
     }
 
 
-def import_uploaded_world_archive(temp_archive: Path, orig_filename: str, desired_name: str) -> dict:
+def import_uploaded_world_archive(temp_archive: Path, orig_filename: str, desired_name: str, target_server: str = "pool") -> dict:
     worlds_dir = ensure_worlds_layout()
     clean_name = re.sub(r"[^a-zA-Z0-9_\-\u4e00-\u9fa5]", "_", desired_name.strip())[:40]
     if not clean_name:
@@ -1496,6 +1852,7 @@ def import_uploaded_world_archive(temp_archive: Path, orig_filename: str, desire
         target_dir = worlds_dir / clean_name
 
     stage_dir = Path(tempfile.mkdtemp(prefix="mc_world_import_", dir=str(worlds_dir)))
+    detected_seed = ""
     try:
         fn_low = orig_filename.lower()
         if fn_low.endswith(".zip"):
@@ -1515,29 +1872,41 @@ def import_uploaded_world_archive(temp_archive: Path, orig_filename: str, desire
         else:
             raise ValueError("仅支持上传 .zip 或 .tar.gz / .tgz 格式的地图压缩包")
 
-        # Locate level.dat automatically (handles both root level.dat and nested single folder saves/MyWorld/level.dat)
         level_files = list(stage_dir.rglob("level.dat"))
         if not level_files:
             raise ValueError("压缩包内未找到 Minecraft 存档核心文件 level.dat，请确认打包的是有效地图目录")
         level_files.sort(key=lambda p: len(p.parts))
         world_root = level_files[0].parent
         shutil.move(str(world_root), str(target_dir))
+        nbt_info = extract_level_dat_info(target_dir / "level.dat")
+        detected_seed = str(nbt_info.get("seed", ""))
         meta = {
             "family": re.sub(r"[^a-zA-Z0-9_\-\u4e00-\u9fa5]", "_", desired_name.strip())[:36] or clean_name,
             "version_label": "本地上传版",
-            "seed": "",
+            "seed": detected_seed,
+            "gamemode": nbt_info.get("gamemode", ""),
+            "owner_server": "pool",
             "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "note": f"由本地压缩包 {orig_filename} 上传导入",
+            "note": f"由本地压缩包 {orig_filename} 上传导入入库" + (f" (自动提取种子: {detected_seed})" if detected_seed else ""),
         }
         (target_dir / ".world_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
         chown_mc(target_dir)
     finally:
         shutil.rmtree(stage_dir, ignore_errors=True)
 
-    return {"world_name": clean_name, "size_mb": dir_size_mb(target_dir)}
+    assign_res = None
+    if target_server in ("industrial", "crossplay"):
+        assign_res = assign_world_to_server(clean_name, target_server)
+
+    return {
+        "world_name": clean_name,
+        "seed": detected_seed,
+        "size_mb": dir_size_mb(target_dir),
+        "assigned": assign_res,
+    }
 
 
-def create_seeded_world(desired_family: str, seed: str, gamemode: str = "survival", difficulty: str = "normal", note: str = "", activate: bool = True) -> dict:
+def create_seeded_world(desired_family: str, seed: str, gamemode: str = "survival", difficulty: str = "normal", note: str = "", activate: bool = False, target_server: str = "pool") -> dict:
     worlds_dir = ensure_worlds_layout()
     family = re.sub(r"[^a-zA-Z0-9_\-\u4e00-\u9fa5]", "_", desired_family.strip())[:32]
     if not family:
@@ -1545,6 +1914,11 @@ def create_seeded_world(desired_family: str, seed: str, gamemode: str = "surviva
     clean_seed = re.sub(r"[\r\n]", "", str(seed).strip())[:80]
     gm = gamemode if gamemode in ("survival", "creative", "adventure", "spectator") else "survival"
     diff = difficulty if difficulty in ("peaceful", "easy", "normal", "hard") else "normal"
+
+    if target_server not in ("pool", "industrial", "crossplay"):
+        target_server = "industrial" if activate else "pool"
+    elif target_server == "pool" and activate:
+        target_server = "industrial"
 
     existing_in_fam = [
         d for d in worlds_dir.iterdir()
@@ -1565,47 +1939,38 @@ def create_seeded_world(desired_family: str, seed: str, gamemode: str = "surviva
         "seed": clean_seed,
         "gamemode": gm,
         "difficulty": diff,
+        "owner_server": "pool",
         "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "note": str(note).strip()[:120] or (f"种子 {clean_seed}" if clean_seed else "随机种子生成"),
     }
     (target / ".world_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     chown_mc(target)
 
-    restarted = False
-    if activate:
-        # Take a quick safety snapshot of the currently active world before switching to generate the new seeded world
-        cur_w = worlds_dir / get_active_world_name()
-        if cur_w.exists() and (cur_w / "level.dat").exists():
-            try:
-                create_hot_backup(reason=f"before_seed_{family[:10]}")
-            except Exception:
-                pass
-        update_server_props({
-            "level-seed": clean_seed,
-            "gamemode": gm,
-            "difficulty": diff,
-        })
-        act_res = activate_world(dir_name, start_if_stopped=(os.name == "posix"))
-        restarted = act_res.get("restarted", False)
+    assign_res = None
+    if target_server in ("industrial", "crossplay"):
+        assign_res = assign_world_to_server(dir_name, target_server)
 
     return {
-        "world_name": dir_name,
+        "world_name": assign_res["assigned_world"] if assign_res else dir_name,
+        "pool_world_name": dir_name,
         "family": family,
         "version_label": meta["version_label"],
         "seed": clean_seed,
-        "activated": activate,
-        "restarted": restarted,
+        "target_server": target_server,
+        "activated": bool(assign_res),
+        "restarted": bool(assign_res and assign_res.get("restarted")),
+        "assign_detail": assign_res,
     }
 
 
 def save_world_version_snapshot(family_or_dir: str, note: str = "") -> dict:
     """Saves a point-in-time historical version branch or hot snapshot under the specified map family."""
     worlds_dir = ensure_worlds_layout()
-    active_name = get_active_world_name()
+    ind_active = get_active_world_name("industrial")
+    crs_active = get_active_world_name("crossplay")
     safe = Path(family_or_dir).name
     src = worlds_dir / safe
     if not src.exists():
-        # Match by family name
         candidates = [
             d for d in sorted(worlds_dir.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True)
             if d.is_dir() and infer_world_family(d.name, read_world_meta(d)) == safe
@@ -1617,73 +1982,216 @@ def save_world_version_snapshot(family_or_dir: str, note: str = "") -> dict:
     src_meta = read_world_meta(src)
     fam = infer_world_family(src.name, src_meta)
 
-    if src.name == active_name:
-        # Active world: create a tagged hot backup snapshot belonging to this family
-        info = create_hot_backup(reason=note or "save_ver")
-        return {"type": "hot_backup", "family": fam, "saved": info["filename"], "size_mb": info["size_mb"]}
+    if src.name == ind_active:
+        info = create_hot_backup(reason=note or "save_ver", server="industrial")
+        return {"type": "hot_backup", "server": "industrial", "family": fam, "saved": info["filename"], "size_mb": info["size_mb"]}
+    if src.name == crs_active:
+        info = create_hot_backup(reason=note or "save_ver", server="crossplay")
+        return {"type": "hot_backup", "server": "crossplay", "family": fam, "saved": info["filename"], "size_mb": info["size_mb"]}
 
-    # Inactive world: create an archived .tar.gz snapshot tagged to `fam` in backups/
     bdir = Path(CONFIG["mc_root"]) / "backups"
     bdir.mkdir(parents=True, exist_ok=True)
     ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    cur_rel = Path(os.path.realpath(str(Path(CONFIG["mc_root"]) / "current"))).name if (Path(CONFIG["mc_root"]) / "current").exists() else "fabric_26.3"
-    arc_name = f"mc_hot_{ts}_{cur_rel}_ver.tar.gz"
+    owner_srv = src_meta.get("owner_server") if src_meta.get("owner_server") in ("industrial", "crossplay") else "pool"
+    arc_name = f"mc_hot_{ts}_{owner_srv}_ver.tar.gz"
     arc_path = bdir / arc_name
     with tarfile.open(arc_path, "w:gz") as tar:
         tar.add(str(src), arcname="world")
     sidecar = Path(str(arc_path) + ".meta.json")
-    sidecar.write_text(json.dumps({"world_family": fam, "world_dir": src.name, "note": note}, ensure_ascii=False), encoding="utf-8")
+    sidecar.write_text(json.dumps({"server": owner_srv, "world_family": fam, "world_dir": src.name, "reason": note or "save_ver"}, ensure_ascii=False), encoding="utf-8")
     chown_mc(arc_path)
     chown_mc(sidecar)
-    return {"type": "hot_backup", "family": fam, "saved": arc_name, "size_mb": round(arc_path.stat().st_size / (1024 * 1024), 2)}
+    return {"type": "hot_backup", "server": owner_srv, "family": fam, "saved": arc_name, "size_mb": round(arc_path.stat().st_size / (1024 * 1024), 2)}
 
 
-def activate_world(world_name: str, start_if_stopped: bool = False) -> dict:
-    worlds_dir = ensure_worlds_layout()
-    safe = Path(world_name).name
-    target = worlds_dir / safe
-    if not target.exists() or (not (target / "level.dat").exists() and not (target / ".world_meta.json").exists()):
-        raise ValueError(f"目标地图不存在或缺少 level.dat: {safe}")
+def _switch_server_world_link_and_restart(target_server: str, target_dir: Path, props_updates: dict = None, start_if_stopped: bool = True) -> bool:
+    if props_updates:
+        update_server_props(props_updates, server=target_server)
 
-    meta = read_world_meta(target)
-    if "seed" in meta and not (target / "level.dat").exists():
-        props = {"level-seed": str(meta.get("seed", ""))}
-        if meta.get("gamemode"):
-            props["gamemode"] = meta["gamemode"]
-        if meta.get("difficulty"):
-            props["difficulty"] = meta["difficulty"]
-        update_server_props(props)
-
-    unit = CONFIG.get("systemd_unit", "mc-fabric.service")
-    was_active = (get_service_state() == "active")
+    unit = CONFIG.get("crossplay_unit", "mc-crossplay.service") if target_server == "crossplay" else CONFIG.get("systemd_unit", "mc-fabric.service")
+    srv_cn = "手机电脑互通共生服" if target_server == "crossplay" else "工业核电主服"
+    was_active = (get_service_state(target_server) == "active")
     if was_active and os.name == "posix":
-        send_mc_command(f"say [运维中心] 服务器正在切换至地图 {safe}，正在保存当前世界...")
-        send_mc_command("save-all flush")
-        time.sleep(2)
-        subprocess.run(["systemctl", "stop", unit], check=False, timeout=25)
+        send_target_server_command(target_server, f"say [运维中心] {srv_cn}正在切换至地图 {target_dir.name}，正在落盘保存当前世界...")
+        send_target_server_command(target_server, "save-all flush")
+        time.sleep(2.0)
+        if target_server == "industrial":
+            _close_persistent_rcon()
+        subprocess.run(["systemctl", "stop", unit], check=False, timeout=30)
         time.sleep(1.5)
 
-    shared_world = Path(CONFIG["mc_root"]) / "shared" / "world"
-    _create_dir_link(target, shared_world)
-    chown_mc(target)
+    wlink = get_server_world_link(target_server)
+    wlink.parent.mkdir(parents=True, exist_ok=True)
+    _create_dir_link(target_dir, wlink)
+    chown_mc(target_dir)
 
-    should_start = was_active or start_if_stopped
+    should_start = was_active or (start_if_stopped and os.name == "posix")
     if should_start and os.name == "posix":
-        subprocess.run(["systemctl", "start", unit], check=False, timeout=25)
-    return {"active_world": safe, "restarted": should_start}
+        subprocess.run(["systemctl", "start", unit], check=False, timeout=30)
+    return should_start
+
+
+def assign_world_to_server(world_name: str, target_server: str = "industrial", force_clean_regen: bool = False) -> dict:
+    """
+    Assigns a map from the Map Ownership Pool (游戏地图归属) to either `industrial` or `crossplay`:
+      - Always hot-backups the target server's previous active map if it has level.dat.
+      - If the map shares the SAME SEED with the other server OR is CROSS-USED across servers (or force_clean_regen=True),
+        automatically hot-backups the original map first and regenerates a 100% clean isolated map directory with that seed!
+    """
+    if target_server not in ("industrial", "crossplay"):
+        raise ValueError("目标归属服务器仅支持 industrial (工业主服) 或 crossplay (互通共生服)")
+    other_server = "crossplay" if target_server == "industrial" else "industrial"
+    srv_cn = "工业核电主服" if target_server == "industrial" else "手机电脑互通共生服"
+
+    worlds_dir = ensure_worlds_layout()
+    safe = Path(world_name).name
+    src_dir = worlds_dir / safe
+    if not src_dir.exists() or (not (src_dir / "level.dat").exists() and not (src_dir / ".world_meta.json").exists()):
+        raise ValueError(f"游戏地图归属库中不存在该地图: {safe}")
+
+    cur_target_active = get_active_world_name(target_server)
+    other_active = get_active_world_name(other_server)
+
+    src_meta = read_world_meta(src_dir)
+    src_fam = infer_world_family(src_dir.name, src_meta)
+    src_has_level = (src_dir / "level.dat").exists()
+    effective_seed = resolve_world_seed(src_dir, src_meta, other_server if safe == other_active else (target_server if safe == cur_target_active else ""))
+
+    other_dir = worlds_dir / other_active
+    other_seed = resolve_world_seed(other_dir, read_world_meta(other_dir) if other_dir.exists() else {}, other_server) if other_dir.exists() else read_server_prop("level-seed", "", server=other_server)
+
+    is_live_cross_use = (safe == other_active)
+    is_hist_cross_use = bool(src_has_level and src_meta.get("owner_server") == other_server)
+    is_cross_use = is_live_cross_use or is_hist_cross_use
+    is_same_seed = bool(effective_seed and other_seed and str(effective_seed) == str(other_seed))
+
+    # 1. Safety hot backup of target_server's current running world before changing maps
+    pre_switch_backup = ""
+    cur_target_dir = worlds_dir / cur_target_active
+    if cur_target_dir.exists() and (cur_target_dir / "level.dat").exists() and (cur_target_active != safe or is_cross_use or is_same_seed or force_clean_regen):
+        try:
+            b_res = create_hot_backup(reason=f"pre_assign_{target_server[:3]}", server=target_server)
+            pre_switch_backup = b_res.get("filename", "")
+        except Exception:
+            pass
+
+    # 2. Same-Seed or Cross-Use Protection: Hot-backup original map & regenerate a clean isolated map!
+    if is_cross_use or is_same_seed or force_clean_regen:
+        reasons = []
+        if is_cross_use:
+            reasons.append("跨服交叉使用保护")
+        if is_same_seed:
+            reasons.append(f"双服相同种子隔离 ({effective_seed})")
+        if force_clean_regen and not reasons:
+            reasons.append("手动指定同种纯净重生")
+        reason_str = " + ".join(reasons)
+
+        original_hot_backup = ""
+        if is_live_cross_use and (other_dir / "level.dat").exists():
+            ob = create_hot_backup(reason=f"cross_orig_{other_server[:3]}", server=other_server)
+            original_hot_backup = ob.get("filename", "")
+        elif src_has_level:
+            ob = save_world_version_snapshot(safe, note=f"orig_before_{target_server[:3]}_clean")
+            original_hot_backup = ob.get("saved", "")
+
+        ts_short = datetime.datetime.now().strftime("%m%d_%H%M%S")
+        clean_dir_name = f"{src_fam}__clean_{target_server}_{ts_short}"
+        clean_dir = worlds_dir / clean_dir_name
+        clean_dir.mkdir(parents=True, exist_ok=True)
+        gm = src_meta.get("gamemode") or "survival"
+        diff = src_meta.get("difficulty") or "normal"
+        clean_meta = {
+            "family": src_fam,
+            "version_label": f"{srv_cn}纯净生图 ({ts_short})",
+            "seed": str(effective_seed),
+            "gamemode": gm,
+            "difficulty": diff,
+            "owner_server": target_server,
+            "clean_regenerated_from": safe,
+            "trigger_reason": reason_str,
+            "original_hot_backup": original_hot_backup,
+            "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "note": f"[{reason_str}] 原地图已热备份 ({original_hot_backup or '无旧区块'})，按种子 {effective_seed or '随机'} 为{srv_cn}全新生成干净地图",
+        }
+        (clean_dir / ".world_meta.json").write_text(json.dumps(clean_meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        chown_mc(clean_dir)
+
+        restarted = _switch_server_world_link_and_restart(
+            target_server,
+            clean_dir,
+            props_updates={"level-seed": str(effective_seed), "gamemode": gm, "difficulty": diff},
+            start_if_stopped=True,
+        )
+        return {
+            "assigned_world": clean_dir_name,
+            "source_world": safe,
+            "family": src_fam,
+            "target_server": target_server,
+            "seed": str(effective_seed),
+            "clean_regenerated": True,
+            "trigger_reason": reason_str,
+            "original_hot_backup": original_hot_backup,
+            "pre_switch_backup": pre_switch_backup,
+            "restarted": restarted,
+        }
+
+    # 3. Direct safe assignment to target_server
+    props_upd = {}
+    if not src_has_level:
+        props_upd["level-seed"] = str(effective_seed)
+        if src_meta.get("gamemode"):
+            props_upd["gamemode"] = src_meta["gamemode"]
+        if src_meta.get("difficulty"):
+            props_upd["difficulty"] = src_meta["difficulty"]
+
+    write_world_meta(src_dir, {
+        "family": src_fam,
+        "owner_server": target_server,
+        **({"seed": str(effective_seed)} if effective_seed else {}),
+    })
+    restarted = _switch_server_world_link_and_restart(
+        target_server,
+        src_dir,
+        props_updates=props_upd if props_upd else None,
+        start_if_stopped=True,
+    )
+    return {
+        "assigned_world": safe,
+        "source_world": safe,
+        "family": src_fam,
+        "target_server": target_server,
+        "seed": str(effective_seed),
+        "clean_regenerated": False,
+        "trigger_reason": "direct_assign",
+        "original_hot_backup": "",
+        "pre_switch_backup": pre_switch_backup,
+        "restarted": restarted,
+    }
+
+
+def activate_world(world_name: str, start_if_stopped: bool = False, target_server: str = "industrial") -> dict:
+    res = assign_world_to_server(world_name, target_server=target_server, force_clean_regen=False)
+    return {
+        "active_world": res["assigned_world"],
+        "target_server": target_server,
+        "restarted": res["restarted"],
+        "assign_detail": res,
+    }
 
 
 def batch_recycle_worlds(names: list) -> dict:
     if not names:
         raise ValueError("请至少勾选一个要删除的非运行中地图")
     worlds_dir = ensure_worlds_layout()
-    active_name = get_active_world_name()
+    ind_active = get_active_world_name("industrial")
+    crs_active = get_active_world_name("crossplay")
     rec_dir, on_hdd = get_hdd_recycle_dir()
 
     for raw_n in names:
         n = Path(str(raw_n)).name
-        if n == active_name:
-            raise ValueError(f"安全拦截：地图【{n}】是当前服务器正在开启使用的地图，严禁删除！请先切换到其他地图后再操作。")
+        if n in (ind_active, crs_active):
+            srv_lbl = "工业核电主服" if n == ind_active else "手机电脑互通共生服"
+            raise ValueError(f"安全拦截：地图【{n}】当前正由【{srv_lbl}】开启承载中，严禁删除！请先将该子服切换到其他地图后再操作。")
 
     moved = []
     ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -1785,50 +2293,58 @@ def list_mods_for_current():
     return {"release": rel_name, "enabled": enabled, "disabled": disabled}
 
 
-def create_hot_backup(reason: str = "manual") -> dict:
+def create_hot_backup(reason: str = "manual", server: str = "industrial") -> dict:
     ensure_worlds_layout()
     mc_root = Path(CONFIG["mc_root"])
-    shared = mc_root / "shared"
+    srv = "crossplay" if server == "crossplay" else "industrial"
+    cfg_dir = Path(CONFIG.get("crossplay_root", str(mc_root / "crossplay"))) if srv == "crossplay" else (mc_root / "shared")
     bdir = mc_root / "backups"
     bdir.mkdir(parents=True, exist_ok=True)
-    cur_rel = Path(os.path.realpath(str(mc_root / "current"))).name if (mc_root / "current").exists() else "unknown"
+    if srv == "crossplay":
+        cur_rel = "crossplay_26.3"
+    else:
+        cur_rel = Path(os.path.realpath(str(mc_root / "current"))).name if (mc_root / "current").exists() else "fabric_26.3"
     ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     safe_reason = re.sub(r"[^a-zA-Z0-9_-]", "", reason)[:20] or "manual"
     archive_name = f"mc_hot_{ts}_{cur_rel}_{safe_reason}.tar.gz"
     archive_path = bdir / archive_name
 
-    svc_up = (get_service_state() == "active")
+    svc_up = (get_service_state(srv) == "active")
     if svc_up:
-        send_mc_command("save-off")
-        send_mc_command("save-all flush")
-        time.sleep(2.5)
+        send_target_server_command(srv, "save-off")
+        send_target_server_command(srv, "save-all flush")
+        time.sleep(2.2)
     try:
-        real_world = Path(os.path.realpath(str(shared / "world")))
+        wlink = get_server_world_link(srv)
+        real_world = Path(os.path.realpath(str(wlink)))
         w_meta = read_world_meta(real_world) if real_world.exists() else {}
-        w_fam = infer_world_family(real_world.name, w_meta) if real_world.exists() else "main_world"
+        w_fam = infer_world_family(real_world.name, w_meta) if real_world.exists() else ("crossplay_world" if srv == "crossplay" else "main_world")
         with tarfile.open(archive_path, "w:gz") as tar:
             if real_world.exists():
                 tar.add(str(real_world), arcname="world")
             for item_name in ["server.properties", "whitelist.json", "ops.json", "banned-players.json", "banned-ips.json"]:
-                p = shared / item_name
+                p = cfg_dir / item_name
                 if p.exists():
                     tar.add(str(p), arcname=item_name)
         sidecar = Path(str(archive_path) + ".meta.json")
-        sidecar.write_text(json.dumps({"world_family": w_fam, "world_dir": real_world.name, "reason": safe_reason}, ensure_ascii=False), encoding="utf-8")
+        sidecar.write_text(json.dumps({"server": srv, "world_family": w_fam, "world_dir": real_world.name, "reason": safe_reason}, ensure_ascii=False), encoding="utf-8")
         chown_mc(archive_path)
         chown_mc(sidecar)
     finally:
         if svc_up:
-            send_mc_command("save-on")
+            send_target_server_command(srv, "save-on")
 
     keep = int(CONFIG.get("hot_retention_count", 10))
     for old in sorted(bdir.glob("mc_hot_*.tar.gz"), key=lambda x: x.stat().st_mtime, reverse=True)[keep:]:
         try:
             old.unlink()
+            old_sc = Path(str(old) + ".meta.json")
+            if old_sc.exists():
+                old_sc.unlink()
         except Exception:
             pass
 
-    return {"filename": archive_name, "path": str(archive_path), "size_mb": round(archive_path.stat().st_size / (1024 * 1024), 2)}
+    return {"filename": archive_name, "server": srv, "path": str(archive_path), "size_mb": round(archive_path.stat().st_size / (1024 * 1024), 2)}
 
 
 def promote_to_cold_backup(hot_filename: str) -> dict:
@@ -1874,8 +2390,27 @@ def list_all_backups():
     for tier, bdir in [("hot", Path(CONFIG["mc_root"]) / "backups"), ("cold", Path(CONFIG["cold_backup_dir"]))]:
         if bdir.exists():
             for f in sorted(bdir.glob("*.tar.gz"), key=lambda x: x.stat().st_mtime, reverse=True):
+                b_srv = "crossplay" if "_crossplay_" in f.name else "industrial"
+                b_fam = "crossplay_world" if b_srv == "crossplay" else "main_world"
+                b_dir = ""
+                b_reason = ""
+                sc = Path(str(f) + ".meta.json")
+                if sc.exists():
+                    try:
+                        bm = json.loads(sc.read_text(encoding="utf-8"))
+                        b_srv = bm.get("server") or b_srv
+                        b_fam = bm.get("world_family") or b_fam
+                        b_dir = bm.get("world_dir", "")
+                        b_reason = bm.get("reason") or bm.get("note", "")
+                    except Exception:
+                        pass
                 res[tier].append({
-                    "filename": f.name, "tier": tier,
+                    "filename": f.name,
+                    "tier": tier,
+                    "server": b_srv,
+                    "world_family": b_fam,
+                    "world_dir": b_dir,
+                    "reason": b_reason,
                     "size_mb": round(f.stat().st_size / (1024 * 1024), 2),
                     "mtime": datetime.datetime.fromtimestamp(f.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
                 })
@@ -2257,7 +2792,7 @@ class WebOpsHandler(http.server.BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
 
         if path == "/api/ping":
-            self.send_json(200, {"ok": True, "service": "mc-webops", "version": "2026.12.21", "ts": int(time.time())})
+            self.send_json(200, {"ok": True, "service": "mc-webops", "version": "2027.01.02", "ts": int(time.time())})
             return
 
         if ext2026.serve_signed_client_updater_get(self, CONFIG, path):
@@ -2286,7 +2821,7 @@ class WebOpsHandler(http.server.BaseHTTPRequestHandler):
         try:
             if path == "/api/telemetry":
                 if qs.get("probe", ["0"])[0] == "1":
-                    ROUTE_TRACKER.sample_routes_async()
+                    ROUTE_TRACKER.sample_routes()
                 self.send_json(200, {"ok": True, "data": collect_telemetry()})
             elif path == "/api/console/logs":
                 offset = int(qs.get("offset", ["0"])[0])
@@ -2328,6 +2863,8 @@ class WebOpsHandler(http.server.BaseHTTPRequestHandler):
                     })
             elif path == "/api/worlds":
                 self.send_json(200, {"ok": True, "data": list_worlds_and_recycle()})
+            elif path == "/api/worlds/live_edits":
+                self.send_json(200, {"ok": True, "data": ext2026.get_live_edit_overview(CONFIG)})
             elif path == "/api/multiworld/overview":
                 self.send_json(200, {"ok": True, "data": ext2026.get_cluster_and_multiworld_overview(CONFIG, mc_local_status_ping, is_local_tcp_port_listening)})
             elif path == "/api/updater/status":
@@ -2442,6 +2979,7 @@ class WebOpsHandler(http.server.BaseHTTPRequestHandler):
                     pass
                 orig_fn = Path(qs.get("filename", ["world.zip"])[0]).name
                 world_name = qs.get("name", [Path(orig_fn).stem])[0]
+                target_srv = qs.get("target_server", ["pool"])[0]
                 length = int(self.headers.get("Content-Length", "0"))
                 if length <= 0 or length > 2048 * 1024 * 1024:
                     self.send_json(400, {"ok": False, "error": "地图压缩包大小需在 1B ~ 2GB 之间"})
@@ -2458,7 +2996,7 @@ class WebOpsHandler(http.server.BaseHTTPRequestHandler):
                             out_f.write(chunk)
                             rem -= len(chunk)
                     with OP_LOCK:
-                        res = import_uploaded_world_archive(Path(tmp_path), orig_fn, world_name)
+                        res = import_uploaded_world_archive(Path(tmp_path), orig_fn, world_name, target_server=target_srv)
                 finally:
                     if os.path.exists(tmp_path):
                         os.unlink(tmp_path)
@@ -2628,10 +3166,40 @@ class WebOpsHandler(http.server.BaseHTTPRequestHandler):
                         str(body.get("gamemode", "survival")).strip(),
                         str(body.get("difficulty", "normal")).strip(),
                         str(body.get("note", "")).strip(),
-                        bool(body.get("activate", True)),
+                        bool(body.get("activate", False)),
+                        str(body.get("target_server", "pool")).strip(),
                     )
                 audit(sess["user"], self.client_ip(), "create_seeded_world", str(res))
                 self.send_json(200, {"ok": True, "result": res, "data": list_worlds_and_recycle()})
+
+            elif path == "/api/worlds/assign":
+                wname = str(body.get("name", "")).strip()
+                tsrv = str(body.get("target_server", "industrial")).strip()
+                force_clean = bool(body.get("force_clean_regen", False))
+                with OP_LOCK:
+                    res = assign_world_to_server(wname, target_server=tsrv, force_clean_regen=force_clean)
+                audit(sess["user"], self.client_ip(), "assign_world_to_server", str(res))
+                self.send_json(200, {"ok": True, "result": res, "data": list_worlds_and_recycle()})
+
+            elif path == "/api/worlds/server_backup":
+                tsrv = "crossplay" if body.get("server") == "crossplay" else "industrial"
+                reason = str(body.get("reason", f"web_{tsrv[:3]}")).strip()
+                with OP_LOCK:
+                    info = create_hot_backup(reason=reason, server=tsrv)
+                audit(sess["user"], self.client_ip(), "server_hot_backup", f"{tsrv}:{info['filename']}")
+                self.send_json(200, {"ok": True, "result": info, "worlds": list_worlds_and_recycle(), "backups": list_all_backups()})
+
+            elif path == "/api/worlds/player_pos":
+                tsrv = str(body.get("server", "industrial")).strip()
+                pl = str(body.get("player", "")).strip()
+                res = ext2026.get_online_player_position(CONFIG, send_mc_command, tsrv, pl)
+                self.send_json(200, {"ok": True, "result": res})
+
+            elif path == "/api/worlds/live_edit":
+                with OP_LOCK:
+                    res = ext2026.execute_live_world_edit(CONFIG, body, send_mc_command, create_hot_backup, chown_mc)
+                audit(sess["user"], self.client_ip(), "live_world_edit", str(res.get("record", {})))
+                self.send_json(200, {"ok": True, "result": res, "live_edits": ext2026.get_live_edit_overview(CONFIG), "backups": list_all_backups()})
 
             elif path == "/api/worlds/save_version":
                 target_w = str(body.get("name", "")).strip()
@@ -2643,8 +3211,9 @@ class WebOpsHandler(http.server.BaseHTTPRequestHandler):
 
             elif path == "/api/worlds/activate":
                 wname = str(body.get("name", "")).strip()
+                tsrv = str(body.get("target_server", "industrial")).strip() or "industrial"
                 with OP_LOCK:
-                    res = activate_world(wname)
+                    res = activate_world(wname, target_server=tsrv)
                 audit(sess["user"], self.client_ip(), "activate_world", str(res))
                 self.send_json(200, {"ok": True, "result": res, "data": list_worlds_and_recycle()})
 
@@ -2778,7 +3347,7 @@ class DualStackThreadedHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPS
 
 def _bg_sampler_loop():
     interval = max(10, int(CONFIG.get("telemetry_sample_seconds", 20)))
-    route_every = max(1, int(round(max(30, int(CONFIG.get("route_sample_seconds", 60))) / interval)))
+    route_every = max(1, int(round(max(10, int(CONFIG.get("route_sample_seconds", 20))) / interval)))
     ROUTE_TRACKER.sample_routes()
     ticks = 0
     while True:
@@ -2825,7 +3394,7 @@ def main():
         proto = "http"
 
     ext2026.start_dedicated_updater_listener(CONFIG)
-    sys.stderr.write(f"[MC-WebOps 2026.12.21 HA] Listening on {proto}://[{host}]:{port} (backlog=128, async-worker-tls=on)\n")
+    sys.stderr.write(f"[MC-WebOps 2027.01.02 HA] Listening on {proto}://[{host}]:{port} (backlog=128, async-worker-tls=on)\n")
     httpd.serve_forever()
 
 

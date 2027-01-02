@@ -310,9 +310,9 @@ def get_cluster_and_multiworld_overview(cfg: dict, ping_fn, is_port_fn) -> dict:
                 "java_tcp_port": vel_port,
                 "bedrock_udp_port": int(cfg.get("bedrock_udp_port", 19132)),
                 "bedrock_endpoints": [
-                    {"name": "樱花穿透多线 (手机基岩NetherNet)", "addr": "frp-node1.example.com", "port": 25215},
-                    {"name": "阿里云三网BGP (手机基岩同端口)", "addr": "203.0.113.10", "port": 19132},
-                    {"name": "家庭公网IPv6 (手机4G/5G直连)", "addr": "mc.example.com", "port": 19132},
+                    {"name": "通道1 阿里云三网BGP (RakNet+NetherNet双协议首选)", "addr": "203.0.113.10", "port": 19132},
+                    {"name": "通道2 樱花穿透·枣庄多线 (RakNet高速直通)", "addr": "frp-node1.example.com", "port": 26209},
+                    {"name": "通道3 家庭公网IPv6 (4G/5G双协议直连)", "addr": "mc.example.com", "port": 19132},
                 ],
                 "java_endpoints": [
                     {"name": "★首选1 樱花穿透·枣庄多线", "addr": "frp-node1.example.com:24738"},
@@ -943,7 +943,7 @@ def serve_signed_client_updater_get(handler, cfg: dict, raw_path: str) -> bool:
         return False
 
     if raw_path == "/updater/v1/health":
-        handler.send_json(200, {"ok": True, "node": "home_primary", "version": "20261221"})
+        handler.send_json(200, {"ok": True, "node": "home_primary", "version": "20270102"})
         return True
 
     kid = handler.headers.get("X-MC-KeyId", "").strip()
@@ -1106,5 +1106,313 @@ def start_dedicated_updater_listener(cfg: dict):
     _UPDATER_HTTPD = srv
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
-    sys.stderr.write(f"[MC-WebOps 2026.12.21] Signed Client Hot-Updater Bridge listening on [{host}]:{uport}\n")
+    sys.stderr.write(f"[MC-WebOps 2027.01.02] Signed Client Hot-Updater Bridge listening on [{host}]:{uport}\n")
     return srv
+
+
+# ---------------- 2027.01.02 Online Running-Map Live Building & Terrain Workshop ----------------
+
+LIVE_EDIT_PRESETS = [
+    {
+        "id": "spawn_plaza",
+        "name": "🏛️ 出生点迎宾石砖广场与照明灯柱 (13×13)",
+        "desc": "以指定中心坐标为基准，自动清平上方 6 格障碍物，铺设磨制安山岩边框 + 雕纹石砖迎宾广场，并在四角竖立海晶灯照明石柱。",
+    },
+    {
+        "id": "factory_pad",
+        "name": "🏭 工业厂房 / 核电基地平整地基 (21×21)",
+        "desc": "以指定坐标为基准，一键清除上方 10 格树木杂草与山坡碎石，并铺设 21×21 磨制深板岩高承重工业平整地基（边缘嵌海晶灯）。",
+    },
+    {
+        "id": "glass_dome",
+        "name": "🔮 全景防怪生态玻璃穹顶 (半径 8 格)",
+        "desc": "以指定坐标为圆心生成石英底座与半径 8 格的中空透明玻璃半球生态穹顶，顶部自带海晶灯照明，适合圈养或景观花园。",
+    },
+    {
+        "id": "portal_pavilion",
+        "name": "⛩️ 跨服 / 多世界传送门石质亭台 (9×9)",
+        "desc": "生成 9×9 海晶石砖平台、四根海晶灯亭柱与中央 4×5 海晶石砖传送门标准门框（可直接用 Custom Portals 符文激活）。",
+    },
+]
+
+LIVE_EDIT_BLOCKS = [
+    {"id": "minecraft:stone_bricks", "name": "石砖 (stone_bricks)"},
+    {"id": "minecraft:polished_deepslate", "name": "磨制深板岩 (polished_deepslate)"},
+    {"id": "minecraft:polished_andesite", "name": "磨制安山岩 (polished_andesite)"},
+    {"id": "minecraft:smooth_stone", "name": "平滑石头 (smooth_stone)"},
+    {"id": "minecraft:quartz_block", "name": "石英块 (quartz_block)"},
+    {"id": "minecraft:prismarine_bricks", "name": "海晶石砖 (prismarine_bricks)"},
+    {"id": "minecraft:sea_lantern", "name": "海晶灯 (sea_lantern)"},
+    {"id": "minecraft:glass", "name": "透明玻璃 (glass)"},
+    {"id": "minecraft:oak_planks", "name": "橡木木板 (oak_planks)"},
+    {"id": "minecraft:spruce_planks", "name": "云杉木板 (spruce_planks)"},
+    {"id": "minecraft:iron_block", "name": "铁块 (iron_block)"},
+    {"id": "minecraft:copper_block", "name": "铜块 (copper_block)"},
+    {"id": "minecraft:grass_block", "name": "草方块 (grass_block)"},
+    {"id": "minecraft:dirt", "name": "泥土 (dirt)"},
+    {"id": "minecraft:water", "name": "水 (water)"},
+    {"id": "minecraft:air", "name": "空气 / 清空区域 (air)"},
+]
+
+_BLOCK_ID_RE = re.compile(r"^[a-z0-9_.-]+:[a-z0-9_./-]+(\[[a-z0-9_=,]+\])?$")
+_DIM_ID_RE = re.compile(r"^[a-z0-9_.-]+:[a-z0-9_./-]+$")
+
+
+def _normalize_block_id(raw: str, default: str = "minecraft:stone_bricks") -> str:
+    s = str(raw or "").strip().lower()
+    if not s:
+        s = default
+    if ":" not in s and re.match(r"^[a-z0-9_]+$", s):
+        s = f"minecraft:{s}"
+    if not _BLOCK_ID_RE.match(s):
+        raise ValueError(f"非法方块 ID 格式: {raw}")
+    return s
+
+
+def _normalize_dim_id(raw: str) -> str:
+    s = str(raw or "minecraft:overworld").strip().lower()
+    if ":" not in s:
+        s = f"minecraft:{s}"
+    if not _DIM_ID_RE.match(s):
+        raise ValueError(f"非法维度 ID: {raw}")
+    return s
+
+
+def get_live_edit_overview(cfg: dict) -> dict:
+    shared = _mw_meta_dir(cfg)
+    hist = _load_json_safe(shared / "live_edits_history.json", [])
+    reg_mws = _load_json_safe(shared / "multiworlds_registry.json", [])
+    dims = ["minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"]
+    for mw in reg_mws:
+        wid = str(mw.get("world_id", "")).strip()
+        if wid and wid not in dims:
+            dims.append(wid)
+    return {
+        "presets": LIVE_EDIT_PRESETS,
+        "blocks": LIVE_EDIT_BLOCKS,
+        "dimensions": dims,
+        "history": hist[:25],
+    }
+
+
+def get_online_player_position(cfg: dict, send_ind_fn, target_srv: str, player: str) -> dict:
+    clean_p = re.sub(r"[^a-zA-Z0-9_.]", "", str(player or "").strip())
+    if not clean_p:
+        raise ValueError("请先填写或选择在线玩家名")
+    srv = "crossplay" if target_srv == "crossplay" else "industrial"
+    r_pos = _exec_on_target_server(cfg, send_ind_fn, srv, f"data get entity {clean_p} Pos")
+    if not r_pos.get("ok"):
+        raise RuntimeError(f"无法读取玩家坐标: {r_pos.get('error') or r_pos.get('output')}")
+    out = r_pos.get("output", "")
+    m = re.search(r"\[([-\d.]+)d,\s*([-\d.]+)d,\s*([-\d.]+)d\]", out)
+    if not m:
+        raise ValueError(f"未找到在线玩家 {clean_p} 的实时坐标（请确认该玩家当前在 {srv} 在线）: {out[:120]}")
+    px = int(round(float(m.group(1))))
+    py = int(round(float(m.group(2))))
+    pz = int(round(float(m.group(3))))
+
+    dim = "minecraft:overworld"
+    r_dim = _exec_on_target_server(cfg, send_ind_fn, srv, f"data get entity {clean_p} Dimension")
+    if r_dim.get("ok"):
+        md = re.search(r'"([a-z0-9_.-]+:[a-z0-9_./-]+)"', r_dim.get("output", ""))
+        if md:
+            dim = md.group(1)
+    return {"ok": True, "server": srv, "player": clean_p, "x": px, "y": py, "z": pz, "dimension": dim}
+
+
+def _iter_subboxes(x1: int, y1: int, z1: int, x2: int, y2: int, z2: int, max_vol: int = 28000):
+    xa, xb = min(x1, x2), max(x1, x2)
+    ya, yb = min(y1, y2), max(y1, y2)
+    za, zb = min(z1, z2), max(z1, z2)
+    dx = xb - xa + 1
+    dz = zb - za + 1
+    layer = dx * dz
+    if layer <= max_vol:
+        step_y = max(1, max_vol // max(1, layer))
+        cy = ya
+        while cy <= yb:
+            ny = min(yb, cy + step_y - 1)
+            yield (xa, cy, za, xb, ny, zb)
+            cy = ny + 1
+    else:
+        step_x = max(1, int(max_vol ** 0.5))
+        step_z = max(1, max_vol // step_x)
+        for cx in range(xa, xb + 1, step_x):
+            nx = min(xb, cx + step_x - 1)
+            for cz in range(za, zb + 1, step_z):
+                nz = min(zb, cz + step_z - 1)
+                for cy in range(ya, yb + 1):
+                    yield (cx, cy, cz, nx, cy, nz)
+
+
+def execute_live_world_edit(cfg: dict, body: dict, send_ind_fn, backup_fn, chown_fn) -> dict:
+    srv = "crossplay" if body.get("server") == "crossplay" else "industrial"
+    unit = cfg.get("crossplay_unit", "mc-crossplay.service") if srv == "crossplay" else cfg.get("systemd_unit", "mc-fabric.service")
+    if os.name == "posix" and get_unit_state(unit) != "active":
+        raise RuntimeError(f"目标服务器 ({srv}) 当前未运行，请先启动该子服后再执行在线地图修改")
+
+    dim = _normalize_dim_id(body.get("dimension", "minecraft:overworld"))
+    mode = str(body.get("mode", "preset_structure")).strip()
+    auto_bak = bool(body.get("auto_backup", True))
+
+    def _i(k, d=0):
+        v = int(body.get(k, d))
+        if v < -30000000 or v > 30000000:
+            raise ValueError(f"坐标越界: {k}={v}")
+        return v
+
+    x1, y1, z1 = _i("x1", 0), _i("y1", 64), _i("z1", 0)
+    if y1 < -64 or y1 > 319:
+        raise ValueError("Y 高度需在 -64 ~ 319 之间")
+
+    cmds = []
+    summary = ""
+    bbox = [x1, z1, x1, z1]
+
+    if mode == "preset_structure":
+        preset = str(body.get("preset", "spawn_plaza")).strip()
+        cx, cy, cz = x1, y1, z1
+        if preset == "spawn_plaza":
+            r = 6
+            bbox = [cx - r, cz - r, cx + r, cz + r]
+            cmds.append(f"fill {cx-r} {cy+1} {cz-r} {cx+r} {min(319, cy+6)} {cz+r} minecraft:air")
+            cmds.append(f"fill {cx-r} {cy} {cz-r} {cx+r} {cy} {cz+r} minecraft:polished_andesite")
+            cmds.append(f"fill {cx-r+1} {cy} {cz-r+1} {cx+r-1} {cy} {cz+r-1} minecraft:stone_bricks")
+            cmds.append(f"fill {cx-1} {cy} {cz-1} {cx+1} {cy} {cz+1} minecraft:chiseled_stone_bricks")
+            cmds.append(f"setblock {cx} {cy} {cz} minecraft:sea_lantern")
+            for px, pz in ((cx - r, cz - r), (cx - r, cz + r), (cx + r, cz - r), (cx + r, cz + r)):
+                cmds.append(f"fill {px} {cy+1} {pz} {px} {min(319, cy+3)} {pz} minecraft:stone_brick_wall")
+                cmds.append(f"setblock {px} {min(319, cy+4)} {pz} minecraft:sea_lantern")
+            summary = f"生成迎宾石砖广场 (中心 {cx},{cy},{cz}, 13×13)"
+        elif preset == "factory_pad":
+            r = 10
+            bbox = [cx - r, cz - r, cx + r, cz + r]
+            for bx1, by1, bz1, bx2, by2, bz2 in _iter_subboxes(cx - r, cy + 1, cz - r, cx + r, min(319, cy + 10), cz + r):
+                cmds.append(f"fill {bx1} {by1} {bz1} {bx2} {by2} {bz2} minecraft:air")
+            cmds.append(f"fill {cx-r} {cy} {cz-r} {cx+r} {cy} {cz+r} minecraft:polished_deepslate")
+            for lx in (cx - r, cx, cx + r):
+                for lz in (cz - r, cz, cz + r):
+                    cmds.append(f"setblock {lx} {cy} {lz} minecraft:sea_lantern")
+            summary = f"生成工业核电平整地基 (中心 {cx},{cy},{cz}, 21×21)"
+        elif preset == "glass_dome":
+            r = 8
+            bbox = [cx - r, cz - r, cx + r, cz + r]
+            cmds.append(f"fill {cx-r} {cy+1} {cz-r} {cx+r} {min(319, cy+r+1)} {cz+r} minecraft:air")
+            cmds.append(f"fill {cx-r} {cy} {cz-r} {cx+r} {cy} {cz+r} minecraft:quartz_block")
+            for dy in range(1, r + 1):
+                for dx in range(-r, r + 1):
+                    for dz in range(-r, r + 1):
+                        d2 = dx * dx + dy * dy + dz * dz
+                        if (r - 0.85) ** 2 <= d2 <= (r + 0.45) ** 2 and (cy + dy) <= 319:
+                            blk = "minecraft:sea_lantern" if (dy == r and dx == 0 and dz == 0) else "minecraft:glass"
+                            cmds.append(f"setblock {cx+dx} {cy+dy} {cz+dz} {blk}")
+            summary = f"生成全景生态玻璃穹顶 (圆心 {cx},{cy},{cz}, R={r})"
+        elif preset == "portal_pavilion":
+            r = 4
+            bbox = [cx - r, cz - r, cx + r, cz + r]
+            cmds.append(f"fill {cx-r} {cy+1} {cz-r} {cx+r} {min(319, cy+7)} {cz+r} minecraft:air")
+            cmds.append(f"fill {cx-r} {cy} {cz-r} {cx+r} {cy} {cz+r} minecraft:prismarine_bricks")
+            for px, pz in ((cx - r, cz - r), (cx - r, cz + r), (cx + r, cz - r), (cx + r, cz + r)):
+                cmds.append(f"fill {px} {cy+1} {pz} {px} {min(319, cy+4)} {pz} minecraft:prismarine_bricks")
+                cmds.append(f"setblock {px} {min(319, cy+5)} {pz} minecraft:sea_lantern")
+            cmds.append(f"fill {cx-1} {cy+1} {cz} {cx+2} {min(319, cy+5)} {cz} minecraft:prismarine_bricks")
+            cmds.append(f"fill {cx} {cy+2} {cz} {cx+1} {min(319, cy+4)} {cz} minecraft:air")
+            summary = f"生成传送门石质亭台 (中心 {cx},{cy},{cz}, 9×9)"
+        else:
+            raise ValueError(f"未知的预设建筑类型: {preset}")
+
+    elif mode in ("fill_area", "replace_blocks", "clone_structure"):
+        x2, y2, z2 = _i("x2", x1), _i("y2", y1), _i("z2", z1)
+        if y2 < -64 or y2 > 319:
+            raise ValueError("Y2 高度需在 -64 ~ 319 之间")
+        xa, xb = min(x1, x2), max(x1, x2)
+        ya, yb = min(y1, y2), max(y1, y2)
+        za, zb = min(z1, z2), max(z1, z2)
+        vol = (xb - xa + 1) * (yb - ya + 1) * (zb - za + 1)
+        if vol > 65536:
+            raise ValueError(f"单次在线修改选区体积 ({vol} 格) 超过安全上限 65,536 格，请分批框选以保障服务器 TPS 稳定")
+        bbox = [xa, za, xb, zb]
+
+        if mode == "fill_area":
+            fmode = str(body.get("fill_mode", "solid")).strip()
+            blk = "minecraft:air" if fmode == "clear_air" else _normalize_block_id(body.get("block", "minecraft:stone_bricks"))
+            if fmode in ("hollow", "outline") and vol <= 32768:
+                cmds.append(f"fill {xa} {ya} {za} {xb} {yb} {zb} {blk} {fmode}")
+            elif fmode in ("hollow", "outline"):
+                # Build outer shell via 6 faces for volumes 32769..65536
+                for fx1, fy1, fz1, fx2, fy2, fz2 in [
+                    (xa, ya, za, xb, ya, zb), (xa, yb, za, xb, yb, zb),
+                    (xa, ya, za, xb, yb, za), (xa, ya, zb, xb, yb, zb),
+                    (xa, ya, za, xa, yb, zb), (xb, ya, za, xb, yb, zb),
+                ]:
+                    for sb in _iter_subboxes(fx1, fy1, fz1, fx2, fy2, fz2):
+                        cmds.append(f"fill {sb[0]} {sb[1]} {sb[2]} {sb[3]} {sb[4]} {sb[5]} {blk}")
+                if fmode == "hollow" and (xb - xa >= 2) and (yb - ya >= 2) and (zb - za >= 2):
+                    for sb in _iter_subboxes(xa + 1, ya + 1, za + 1, xb - 1, yb - 1, zb - 1):
+                        cmds.append(f"fill {sb[0]} {sb[1]} {sb[2]} {sb[3]} {sb[4]} {sb[5]} minecraft:air")
+            else:
+                for sb in _iter_subboxes(xa, ya, za, xb, yb, zb):
+                    cmds.append(f"fill {sb[0]} {sb[1]} {sb[2]} {sb[3]} {sb[4]} {sb[5]} {blk}")
+            summary = f"区域填充 [{fmode}] ({xa},{ya},{za})~({xb},{yb},{zb}) -> {blk} ({vol} 格)"
+
+        elif mode == "replace_blocks":
+            from_blk = _normalize_block_id(body.get("from_block", "minecraft:dirt"))
+            to_blk = _normalize_block_id(body.get("to_block", "minecraft:stone_bricks"))
+            for sb in _iter_subboxes(xa, ya, za, xb, yb, zb):
+                cmds.append(f"fill {sb[0]} {sb[1]} {sb[2]} {sb[3]} {sb[4]} {sb[5]} {to_blk} replace {from_blk}")
+            summary = f"批量替换 ({xa},{ya},{za})~({xb},{yb},{zb}): {from_blk} -> {to_blk}"
+
+        elif mode == "clone_structure":
+            if vol > 32768:
+                raise ValueError(f"结构复制 (clone) 单次体积不能超过 32,768 格（当前 {vol} 格）")
+            dx, dy, dz = _i("dx", xa), _i("dy", ya), _i("dz", za)
+            cmode = "masked" if body.get("clone_mode") == "masked" else "replace"
+            bbox = [min(xa, dx), min(za, dz), max(xb, dx + (xb - xa)), max(zb, dz + (zb - za))]
+            cmds.append(f"clone {xa} {ya} {za} {xb} {yb} {zb} {dx} {dy} {dz} {cmode} normal")
+            summary = f"结构复制 ({xa},{ya},{za})~({xb},{yb},{zb}) -> 目标起点 ({dx},{dy},{dz})"
+    else:
+        raise ValueError(f"未知的在线修改模式: {mode}")
+
+    bak_info = None
+    if auto_bak and backup_fn is not None:
+        bak_info = backup_fn(reason=f"pre_edit_{srv[:3]}", server=srv)
+
+    fl_x1, fl_z1, fl_x2, fl_z2 = bbox
+    did_forceload = False
+    if ((fl_x2 >> 4) - (fl_x1 >> 4) + 1) * ((fl_z2 >> 4) - (fl_z1 >> 4) + 1) <= 64:
+        _exec_on_target_server(cfg, send_ind_fn, srv, f"execute in {dim} run forceload add {fl_x1} {fl_z1} {fl_x2} {fl_z2}")
+        did_forceload = True
+
+    outputs = []
+    try:
+        for c in cmds:
+            r = _exec_on_target_server(cfg, send_ind_fn, srv, f"execute in {dim} run {c}")
+            outputs.append(r.get("output", ""))
+    finally:
+        if did_forceload:
+            _exec_on_target_server(cfg, send_ind_fn, srv, f"execute in {dim} run forceload remove {fl_x1} {fl_z1} {fl_x2} {fl_z2}")
+        _exec_on_target_server(cfg, send_ind_fn, srv, "save-all flush")
+
+    shared = _mw_meta_dir(cfg)
+    hfile = shared / "live_edits_history.json"
+    hist = _load_json_safe(hfile, [])
+    rec = {
+        "time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "server": srv,
+        "dimension": dim,
+        "mode": mode,
+        "summary": summary,
+        "commands_executed": len(cmds),
+        "safety_backup": bak_info["filename"] if bak_info else "",
+    }
+    hist.insert(0, rec)
+    hfile.write_text(json.dumps(hist[:40], ensure_ascii=False, indent=2), encoding="utf-8")
+    if chown_fn:
+        chown_fn(hfile)
+
+    return {
+        "ok": True,
+        "record": rec,
+        "sample_outputs": [o for o in outputs if o][:6],
+    }
+

@@ -1,13 +1,14 @@
-# 服务端模组清单与中文功能作用说明（Minecraft 26.3 Fabric · 20261223 双子服架构 · 工业主服 59 个 / 互通共生服 37 个）
+# 服务端模组清单与中文功能作用说明（Minecraft 26.3 Fabric · 20270102 双子服架构 · 工业主服 60 个 / 互通共生服 37 个）
 
-家庭 Linux 服务器（`xcourtniee-edge`）采用 **Velocity 前端智能网关 (`:25565` TCP + Geyser `:19132` TCP/UDP) + 重工业核电主服 (`industrial :25567`, 59 模组) + 全版本/零模组/手机基岩同图互通服 (`crossplay :25566`, 37 纯服务端模组)** 双子服架构：
+家庭 Linux 服务器（`mc-edge-host`）采用 **Velocity 前端智能网关 (`:25565` TCP + Geyser 2.13.0 `:19132` RakNet UDP & NetherNet TCP + `:19133` WebRTC UDP) + 重工业核电主服 (`industrial :25567`, 60 模组) + 全版本/零模组/手机基岩同图互通服 (`crossplay :25566`, 37 纯服务端模组)** 双子服架构：
 - **完整整合包 / 非关键模组差异 / 临时热注入电脑玩家**：直连进入 `industrial` 游玩核电、机械动力、CC 电脑中控、百万矿石仓储与自定义 NPC（Velocity `McEdgeTwinRouter` 已开启 `AvailableCommandsPacket` 零拷贝透传，彻底杜绝模组自定义 Brigadier 指令参数解码回退），随时输入 `/hub` 无缝切至 `crossplay` 与手机/原版朋友同图联机，输入 `/ind` 返回工业服。
 - **跨游戏版本（1.12~1.21.x / 26.1~26.4）或未走启动器热注入的纯原版/缺核心模组电脑玩家**：由 `McEdgeTwinRouter` 在握手阶段智能识别并**自动无感切换进入 `crossplay` 互通服**，绝不掉线报错。
 - **手机/平板基岩版玩家**：无需安装任何模组，填入地址直连进入 `crossplay` 互通服与电脑玩家同图生存。
 
 | 分类 | 模组文件名 (JAR) | 中文名称 | 部署范围与服务端具体职责说明 |
 | :--- | :--- | :--- | :--- |
-| **国内皮肤** | `fabrictailor-2.11.0.jar` | **FabricTailor 服务端全员皮肤引擎** | **双子服通用**：解决中国大陆网络环境下离线/混合联机全员皮肤同步显示，默认向全体玩家开放 `/skin set`（支持正版 ID、国内直连 URL 贴图、本地上传皮肤），与客户端 `CustomSkinLoader`（LittleSkin 国内 CDN 首选）完美互补。 |
+| **防崩护甲** | `mc-edge-crashguard-26.3.jar` | **MC Edge 服务端防崩与防断连护甲** | **双子服通用 (`environment: server`)**：纯服务端加载（残缺/第三方客户端零依赖），在 `preLaunch` 阶段补齐 `EnhancedQuarries` / `MCPitanLib` 在 MC 26.3 Mojmap 缺失的全部 12 类反射映射（彻底根治右键测试采石场/蓝图库方块崩服断连），并提供网络包异常隔离、故障方块实体自愈隔离与幽灵登录会话自动清理 4 重 Mixin 防护。 |
+| **国内皮肤** | `fabrictailor-2.11.0.jar` | **FabricTailor 服务端全员皮肤引擎** | **双子服通用（已注入完整 `zh_cn` 中文）**：解决中国大陆网络环境下离线/混合联机全员皮肤同步显示，默认向全体玩家开放 `/skin set`（支持正版 ID、国内直连 URL 贴图、本地上传皮肤），与客户端 `CustomSkinLoader`（LittleSkin 国内 CDN 首选）完美互补。 |
 | **指令桥接** | `mc-edge-proxycmds-26.3.jar` | **双子服网关指令树补全桥** | **双子服通用**：配合 Velocity 网关模组指令树零拷贝透传机制，在双后端原生注册 `/hub`、`/crossplay`、`/hutu`、`/ind`、`/industrial`、`/gongye`、`/twin`、`/cluster` 语法高亮与 Tab 自动补全，实际切服由前端 Velocity 零延迟拦截执行。 |
 | **史诗地形** | `Terralith_26.3_v2.6.5+26.3.jar` | **Terralith 史诗主世界群系** | **双子服通用**：纯服务端利用原版方块重构近百种高山、峡谷、火山与浮空森林群系，客户端零负担。 |
 | **史诗地形** | `Incendium_26.3_v5.5.4+26.3.jar` | **Incendium 下界生态大修** | **双子服通用**：纯服务端新增 8 大下界群系与高难度下界城堡/Boss 遗迹结构。 |
@@ -36,7 +37,7 @@
 | **跨版互联** | `ViaVersion-5.13.3-SNAPSHOT.jar` | **ViaVersion 向上兼容协议库** | **双子服通用**：支持更新协议号（如 26.4+）的客户端平滑握手进服。 |
 | **跨版互联** | `ViaBackwards-5.13.2.jar` | **ViaBackwards 向下兼容协议库** | **双子服通用**：支持 1.20.x / 1.21.x / 26.1 / 26.2 等旧版客户端向下转换进 `crossplay` 同图游玩。 |
 | **跨版互联** | `ViaRewind-4.2.1.jar` | **ViaRewind 远古跨版本兼容库** | **双子服通用**：将向下兼容协议范围进一步延伸至更早期经典 Java 版本。 |
-| **跨端群组** | `FabricProxy-Lite-2.12.0.jar` + `floodgate-fabric.jar` | **Velocity 群组转发与基岩身份桥** | **双子服通用**：校验前端 Velocity 网关 `modern` 转发密钥与 Xbox 基岩版 `.玩家名` 免正版直连身份。 |
+| **跨端群组** | `FabricProxy-Lite-2.12.0.jar` | **Velocity 现代转发鉴权桥** | **双子服通用**：校验前端 Velocity 网关 `modern` 转发密钥并原生承接 Floodgate Xbox 基岩版 `.玩家名` 免正版身份（配合 LuckPerms `allow-invalid-usernames = true`）。 |
 | **多核性能** | `c2me-fabric-mc26.3-0.4.2-alpha.0.116.jar` | **C2ME 多线程区块引擎** | **双子服通用**：将区块生成、IO 读写与噪声计算并行分发至 Xeon 多核线程，消除跑图卡服。 |
 | **多核性能** | `lithium-fabric-0.26.3+mc26.3.jar` | **锂 · 服务端游戏逻辑加速** | **双子服通用**：优化生物 AI 寻路、漏斗传输、方块刻与物理碰撞性能，保障 20 TPS 满帧。 |
 | **多核性能** | `ScalableLux-fabric-mc26.3-0.3.0-alpha.0.6-all.jar` | **ScalableLux 多线程光照引擎** | **双子服通用**：极大加速区块生成与大范围采石场挖掘时的天空/方块光照重算。 |

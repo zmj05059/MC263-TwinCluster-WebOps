@@ -36,6 +36,43 @@ if (Test-Path $cleanupScript) {
 }
 [System.IO.File]::WriteAllText($ephListTxt, "", $utf8NoBom)
 
+# 0b. 若本地已同步 20270102 置顶汉化包与东亚角色美化包但旧版 options.txt 尚未挂载，首次启动前自动无损挂载（绝不改动其他玩家个人设置）
+$optsTxtPath = Join-Path $mcDir "options.txt"
+$rpMarker    = Join-Path $mcDir ".rp_20270102_enabled"
+if ((Test-Path $optsTxtPath) -and -not (Test-Path $rpMarker)) {
+    try {
+        $optRaw = [System.IO.File]::ReadAllText($optsTxtPath, [System.Text.Encoding]::UTF8)
+        if ($optRaw -match '(?m)^resourcePacks:\[(.*)\]\r?$') {
+            $inner = $Matches[1]
+            $changedRp = $false
+            $allPresent = $true
+            foreach ($pe in @("file/【置顶东亚时尚角色生物美化包】舒服细致叠加皮肤替换.zip", "file/【置顶母语精校汉化包】全模组方块物品与视频设置完整中文.zip")) {
+                $zipRel = Join-Path $mcDir ("resourcepacks\" + ($pe -replace '^file/', ''))
+                if (-not (Test-Path $zipRel)) { $allPresent = $false; continue }
+                if ($inner -notlike "*$pe*") {
+                    $quoted = '"' + $pe + '"'
+                    if ($inner -match '"file/【置顶护眼字体包】[^"]+"') {
+                        $fontTag = $Matches[0]
+                        $inner = $inner.Replace($fontTag, "$quoted,$fontTag")
+                    } elseif ([string]::IsNullOrWhiteSpace($inner)) {
+                        $inner = $quoted
+                    } else {
+                        $inner = "$inner,$quoted"
+                    }
+                    $changedRp = $true
+                }
+            }
+            if ($changedRp) {
+                $optRaw = [regex]::Replace($optRaw, '(?m)^resourcePacks:\[.*\](\r?)$', ('resourcePacks:[' + $inner + ']$1'))
+                [System.IO.File]::WriteAllText($optsTxtPath, $optRaw, $utf8NoBom)
+            }
+            if ($allPresent) {
+                [System.IO.File]::WriteAllText($rpMarker, "20270102", $utf8NoBom)
+            }
+        }
+    } catch {}
+}
+
 if (-not (Test-Path $keysFile) -or -not (Test-Path $modsDir)) {
     exit 0
 }

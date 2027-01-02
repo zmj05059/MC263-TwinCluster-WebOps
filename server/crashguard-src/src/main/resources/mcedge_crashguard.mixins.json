@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "me.mjiang.crashguard.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "server": [
+    "PacketHandleGuardMixin",
+    "LevelBlockEntityGuardMixin",
+    "ConnectionDecodeGuardMixin",
+    "PlayerListGhostGuardMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

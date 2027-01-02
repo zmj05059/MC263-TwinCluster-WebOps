@@ -409,6 +409,44 @@ if (Test-Path $instCfgPath) {
 $ephListFile = Join-Path $instDir "ephemeral_runtime_mods.txt"
 [System.IO.File]::WriteAllText($ephListFile, "", $utf8NoBom)
 
+# 4b. 无损自动启用 20270102 新增置顶东亚时尚角色美化包与全模组母语精校汉化包（保留玩家原有按键/画质/FOV设置，且仅首次自动挂载）
+$optsTxtPath = Join-Path $mcDir "options.txt"
+$rpMarker    = Join-Path $mcDir ".rp_20270102_enabled"
+$newOverlayPacks = @(
+    "file/【置顶东亚时尚角色生物美化包】舒服细致叠加皮肤替换.zip",
+    "file/【置顶母语精校汉化包】全模组方块物品与视频设置完整中文.zip"
+)
+if ((Test-Path $optsTxtPath) -and -not (Test-Path $rpMarker)) {
+    try {
+        $optRaw = [System.IO.File]::ReadAllText($optsTxtPath, [System.Text.Encoding]::UTF8)
+        if ($optRaw -match '(?m)^resourcePacks:\[(.*)\]\r?$') {
+            $inner = $Matches[1]
+            $changedRp = $false
+            foreach ($pe in $newOverlayPacks) {
+                $zipRel = Join-Path $mcDir ("resourcepacks\" + ($pe -replace '^file/', ''))
+                if ((Test-Path $zipRel) -and ($inner -notlike "*$pe*")) {
+                    $quoted = '"' + $pe + '"'
+                    if ($inner -match '"file/【置顶护眼字体包】[^"]+"') {
+                        $fontTag = $Matches[0]
+                        $inner = $inner.Replace($fontTag, "$quoted,$fontTag")
+                    } elseif ([string]::IsNullOrWhiteSpace($inner)) {
+                        $inner = $quoted
+                    } else {
+                        $inner = "$inner,$quoted"
+                    }
+                    $changedRp = $true
+                }
+            }
+            if ($changedRp) {
+                $optRaw = [regex]::Replace($optRaw, '(?m)^resourcePacks:\[.*\](\r?)$', ('resourcePacks:[' + $inner + ']$1'))
+                [System.IO.File]::WriteAllText($optsTxtPath, $optRaw, $utf8NoBom)
+                Write-Host "  [体验增强] 已无损在 options.txt 中置顶启用【全模组母语汉化包】与【东亚时尚角色美化包】！" -ForegroundColor Cyan
+            }
+            [System.IO.File]::WriteAllText($rpMarker, "20270102", $utf8NoBom)
+        }
+    } catch {}
+}
+
 $mcCacheFile = Join-Path $clientRoot "metacache"
 if (Test-Path $mcCacheFile) {
     try {
